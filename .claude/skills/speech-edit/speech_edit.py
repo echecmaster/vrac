@@ -19,7 +19,7 @@ MODELS = os.path.join(ROOT, "models")
 W, H, FPS = 1080, 1920, 30
 MARGIN = 84
 PAPER, BLACK = (233, 228, 217), (10, 10, 11)
-LAYOUTS = ("poster", "circle", "full")
+LAYOUTS = ("poster", "circle", "full", "cover", "low")
 EFFECTS = (None, "slice", "dim", "strike")
 clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
 smooth = lambda p: (lambda q: q * q * (3 - 2 * q))(clamp(p))
@@ -125,12 +125,14 @@ def load_plan(path):
             b["custom"] = full(b["custom"])
         if b.get("image"):
             b["image"] = full(b["image"])
-        for k in ("custom", "image"):
+        if b.get("sequence"):
+            b["sequence"] = full(b["sequence"])
+        for k in ("custom", "image", "sequence"):
             if b.get(k) and not os.path.exists(b[k]):
                 errors.append(f"{tag} : fichier manquant {b[k]}")
         if b.get("speaker") and b["speaker"] not in LAYOUTS:
             errors.append(f"{tag} : cadrage orateur inconnu {b['speaker']}")
-        if not (b.get("speaker") or b.get("image") or b.get("custom")):
+        if not (b.get("speaker") or b.get("image") or b.get("custom") or b.get("sequence")):
             warns.append(f"{tag} : ni orateur ni image, texte seul")
         d = b["end"] - b["start"]
         if not 0.8 <= d <= 4:
@@ -138,7 +140,7 @@ def load_plan(path):
         if b["end"] - b["kt"] < 0.35:
             warns.append(f"{tag} : mot clé visible seulement {b['end'] - b['kt']:.2f}s, le mettre plus tôt ou allonger l'idée")
         p = beats[i - 1] if i else None
-        if p and p["bg"] == b["bg"] and all(p.get(k) == b.get(k) for k in ("speaker", "image", "custom")) \
+        if p and p["bg"] == b["bg"] and all(p.get(k) == b.get(k) for k in ("speaker", "image", "custom", "sequence")) \
                 and norm(p.get("key", "")) != norm(b["key"]):
             warns.append(f"{tag} : même visuel que la précédente")
     if not errors:
@@ -197,7 +199,7 @@ def layout_text(b):
     lines.append(([ws[b["ki"]]], kf, font(kf, 700).getlength(label(ws[b["ki"]]))))
     flow(ws[b["ki"] + 1:])
     height = sum(s * 1.18 for _, s, _ in lines)
-    default = {"poster": 0.24, "circle": 0.23, "full": 0.74}.get(b.get("speaker"), 0.24)
+    default = {"poster": 0.24, "circle": 0.23, "full": 0.74, "cover": 0.76, "low": 0.2}.get(b.get("speaker"), 0.24)
     y = clamp(b.get("text_y", default) * H - height / 2, 0.085 * H, 0.82 * H - height)
     out = []
     for ws_, s, lw in lines:
@@ -246,7 +248,7 @@ def speaker(canvas, b, n, G):
     f = Image.open(f"{G['tmp']}/f{n + 1:05d}.jpg")
     m = Image.open(f"{G['tmp']}/m{n:05d}.png").resize(f.size, Image.BICUBIC)
     g = ImageOps.autocontrast(f.convert("L"), cutoff=(1, 1)).convert("RGB")
-    x0, top, x1, head = G["box"]
+    x0, top, x1, head = G["box"][n]
     lay = b["speaker"]
     cx = head if lay == "circle" else (x0 + x1) / 2
     t = n / FPS
@@ -261,6 +263,22 @@ def speaker(canvas, b, n, G):
                    m.transform((2 * R, 2 * R), Image.EXTENT, box, Image.BICUBIC))
         mask = Image.new("L", (4 * R, 4 * R)); ImageDraw.Draw(mask).ellipse((4, 4, 4 * R - 4, 4 * R - 4), fill=255)
         canvas.paste(disc, (W // 2 - R, cy - R), mask.resize((2 * R, 2 * R), Image.LANCZOS))
+        return
+    if lay == "cover":  # plan serré plein cadre, sans détourage
+        s = H / f.height * 1.02 * push
+        half = W / 2 / s
+        cx = clamp(head, half, f.width - half)
+        canvas.paste(g.transform((W, H), Image.EXTENT, (cx - half, (f.height - H / s) / 2, cx + half, (f.height + H / s) / 2), Image.BICUBIC))
+        canvas.paste((0, 0, 0), (0, 0), Image.linear_gradient("L").resize((W, H)).point(lambda v: int(max(0, v - 110) * 1.45)))
+        return
+    if lay == "low":  # gros plan posé en bas, fondu dans le noir : laisse la place au texte au-dessus du visage
+        hh = int(H * .66)
+        s = hh / f.height * push
+        half = W / 2 / s
+        cx = clamp(head, half, f.width - half)
+        fade = Image.linear_gradient("L").resize((W, 256)).crop((0, 0, W, 255))
+        mask = Image.new("L", (W, hh), 255); mask.paste(fade, (0, 0))
+        canvas.paste(g.transform((W, hh), Image.EXTENT, (cx - half, f.height - hh / s, cx + half, f.height), Image.BICUBIC), (0, H - hh), mask)
         return
     ytop = H * (.40 if lay == "poster" else .20)
     s = (H - ytop) / (f.height - top) * push
@@ -287,7 +305,7 @@ def frame(n):
     b = next(b for b in reversed(G["beats"]) if b["start"] <= t + 1e-6)
     c = backdrop(b["bg"], G["accent"]).copy()
     kp = t - b["kt"]
-    visual = bool(b.get("image") or b.get("custom"))
+    visual = bool(b.get("image") or b.get("custom") or b.get("sequence"))
     shown = kp >= -1e-6 or b.get("reveal") == "start"
     if b.get("image") and shown:
         t0 = b["start"] if b.get("reveal") == "start" else b["kt"]
@@ -302,12 +320,16 @@ def frame(n):
             c.paste(im.crop((0, 0, W, cut)), (-g, -g // 2)); c.paste(im.crop((0, cut, W, H)), (g, cut + g // 2))
         else:
             c = im
+    if b.get("sequence"):  # dossier 0000.jpg, 0001.jpg… : une image par 1/30 s depuis le début de l'idée
+        k = min(n - math.ceil(b["start"] * FPS - 1e-6), len(os.listdir(b["sequence"])) - 1)
+        c = Image.open(f"{b['sequence']}/{max(0, k):04d}.jpg").convert("RGB").resize((W, H), Image.LANCZOS)
+        c = Image.blend(c, Image.effect_noise((W, H), 40).convert("RGB"), .035)
     if b.get("custom"):
         c = custom_fn(b["custom"])(c, dict(t=t - b["start"], key=kp, duration=b["end"] - b["start"], accent=G["accent"], w=W, h=H)) or c
     if b.get("speaker"):
         speaker(c, b, n, G)
-    on_photo = (b.get("image") or b.get("speaker") == "full" or b.get("custom")) and shown
-    light = b["bg"] == "paper" and not (visual and shown)
+    on_photo = (b.get("image") or b.get("speaker") in ("full", "cover", "low") or b.get("custom") or b.get("sequence")) and (shown or b.get("sequence"))
+    light = b["bg"] == "paper" and not (visual and shown) and not b.get("sequence")
     ink = (22, 22, 22) if light else (250, 250, 248)
     if b["bg"] == "paper" and G.get("header"):
         d, f, hc = ImageDraw.Draw(c), font(24, 600), (22, 22, 22) if light else (250, 250, 248)
@@ -340,7 +362,8 @@ def frame(n):
             lc = ink if col == G["accent"] else BLACK
             ImageDraw.Draw(c).rectangle((x - 20, yy, x - 20 + wlen * q, yy + max(8, s * .07)), fill=lc)
     if G.get("credit"):
-        ImageDraw.Draw(c).text((W / 2, H - 60), G["credit"], font=font(22, 500), fill=(150, 150, 150), anchor="mm")
+        ImageDraw.Draw(c).text((W / 2, H - 60), G["credit"], font=font(26, 500), anchor="mm",
+                              **(dict(fill=(90, 90, 90)) if light and not b.get("speaker") else dict(fill=(225, 225, 225), stroke_width=2, stroke_fill=(20, 20, 20))))
     return c.tobytes()
 
 
@@ -358,20 +381,37 @@ def mattes(tmp, frames):
         raw[n] = np.clip((p - p.min()) / (np.ptp(p) + 1e-6), 0, 1)
         if i % 50 == 0:
             print(f"  détourage {i}/{len(todo)}", flush=True)
-    tops, lefts, rights, heads, area = [], [], [], [], []
+    small = {n: np.asarray(Image.open(f"{tmp}/f{n + 1:05d}.jpg").convert("L").resize((32, 32)), np.float32) for n in frames}
+    shots, prev = [], None  # un cadrage par plan de caméra
     for n in sorted(frames):
-        near = [raw[k] for k in (n - 1, n, n + 1) if k in raw]
-        m = np.mean(near, 0)
-        ys, xs = np.where(m > .5)
-        area.append(len(ys) / m.size)
-        if len(ys):
-            heads.append(np.median(xs[ys < ys.min() + .25 * np.ptp(ys) + 1]) / 320)
-            tops.append(ys.min() / 320); lefts.append(np.percentile(xs, 2) / 320); rights.append(np.percentile(xs, 98) / 320)
-        Image.fromarray((np.clip((m - .15) / .7, 0, 1) * 255).astype(np.uint8)).save(f"{tmp}/m{n:05d}.png")
-    if not tops or np.median(area) < .03:
-        raise SystemExit("Aucune personne détectée : l'orateur est trop petit ou absent dans ce clip.")
+        if prev is None or n != prev + 1 or np.abs(small[n] - small[prev]).mean() > 18:
+            shots.append([])
+        shots[-1].append(n)
+        prev = n
     w, h = Image.open(f"{tmp}/f00001.jpg").size
-    return float(np.median(lefts) * w), float(np.percentile(tops, 5) * h), float(np.median(rights) * w), float(np.median(heads) * w)
+    boxes = {}
+    for shot in shots:
+        tops, lefts, rights, heads, area = [], [], [], [], []
+        for n in shot:
+            near = [raw[k] for k in (n - 1, n, n + 1) if k in raw and k in shot] or [raw[min(raw, key=lambda k: abs(k - n))]]
+            m = np.mean(near, 0)
+            ys, xs = np.where(m > .5)
+            area.append(len(ys) / m.size)
+            if len(ys):
+                heads.append(np.median(xs[ys < ys.min() + .25 * np.ptp(ys) + 1]) / 320)
+                tops.append(ys.min() / 320); lefts.append(np.percentile(xs, 2) / 320); rights.append(np.percentile(xs, 98) / 320)
+            # reboucher les trous de la silhouette (chemise entre les doigts…) sans toucher au contour
+            solid = Image.new("L", (340, 340)); solid.paste(Image.fromarray(((m > .8) * 255).astype(np.uint8)), (10, 10))
+            solid = solid.filter(ImageFilter.MaxFilter(9))
+            ImageDraw.floodfill(solid, (0, 0), 128)
+            solid = solid.point(lambda v: 0 if v == 128 else 255).filter(ImageFilter.MinFilter(13))
+            m = np.where(np.asarray(solid)[10:-10, 10:-10] > 0, 1, m)
+            Image.fromarray((np.clip((m - .15) / .7, 0, 1) * 255).astype(np.uint8)).save(f"{tmp}/m{n:05d}.png")
+        if not tops or np.median(area) < .03:
+            raise SystemExit(f"Aucune personne détectée vers {shot[0] / FPS:.1f}s : mettre une image à la place de l'orateur.")
+        box = (float(np.median(lefts) * w), float(np.percentile(tops, 5) * h), float(np.median(rights) * w), float(np.median(heads) * w))
+        boxes.update(dict.fromkeys(shot, box))
+    return boxes
 
 
 def render(path, t0, t1):
@@ -411,7 +451,7 @@ def render(path, t0, t1):
             flt += f"[{i + 1 + audio}:a]volume={s.get('gain', .25)},adelay={ms}:all=1[s{i}];"
             tracks.append(f"[s{i}]")
         if tracks:
-            flt += "".join(tracks) + f"amix=inputs={len(tracks)}:normalize=0:duration=longest,alimiter=limit=.95,apad[a]"
+            flt += "".join(tracks) + f"amix=inputs={len(tracks)}:normalize=0:duration=longest,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad[a]"
             cmd += ["-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-shortest"]
         cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                 "-t", f"{(n1 - n0) / FPS:.4f}", out]

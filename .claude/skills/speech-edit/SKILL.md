@@ -16,7 +16,7 @@ PY=~/.speech-edit/venv/bin/python ; SE=.claude/skills/speech-edit/speech_edit.py
 Travailler dans un dossier par vidéo. Ne jamais modifier le clip d'origine ni committer les vidéos sans demande.
 
 ## Étapes
-1. **Transcrire** : `$PY $SE transcribe clip.mp4 words.json [--start S --end E]`. Viser environ 20 s avec une seule idée forte et des mots imagés. Corriger l'orthographe dans `words.json` sans changer ce qui est dit.
+1. **Transcrire** : `$PY $SE transcribe clip.mp4 words.json [--start S --end E]`. Viser environ 20 s avec une seule idée forte et des mots imagés. Corriger l'orthographe dans `words.json` sans changer ce qui est dit. **Vérifier la langue** : sur un clip français de plus de 10 s, le modèle peut sortir une traduction anglaise. Dans ce cas, retranscrire par morceaux de 3 à 7 s coupés sur les pauses, et ne garder que les morceaux en français. Pour retirer un blanc, couper d'abord le clip avec ffmpeg et décaler les temps.
 2. **Plan, puis attendre le OK** : tableau avec, par idée (1 à 3 s), les mots, LE mot clé, l'image (une chose réelle photographiable, pas un symbole), MOVE (le mot est une action) ou HOLD (moment lourd), et où l'on voit l'orateur. Le visage : au moins 25 % du temps, et toujours sur la phrase la plus personnelle. Même plan de l'orateur au début et à la fin pour la boucle. Un mot répété garde la même image.
 3. **Images** : pour chacune, un prompt numéroté avec nom de fichier. Même lumière, même grain, noir et blanc avec un petit détail de la couleur d'accent, 9:16, tiers haut vide, un seul objet central, sans visage, texte ni logo. Proposer d'abord les photos de l'utilisateur. Avant d'utiliser un générateur payant connecté, annoncer le coût et demander.
 4. **5 premières secondes** : écrire `plan.json`, `check`, puis `render plan.json --to 5`. Montrer 6 images et attendre le OK.
@@ -38,6 +38,8 @@ Travailler dans un dossier par vidéo. Ne jamais modifier le clip d'origine ni c
 - `bg` : `paper`, `black`, `accent`. Alterner.
 - `speaker` : `poster` (cercle derrière), `circle` (médaillon), `full` (grand, texte en bas).
 - `image` : apparaît exactement sur le mot clé ; `"reveal": "start"` la montre dès le début de l'idée. À utiliser si le mot clé arrive tard, sinon l'écran reste vide.
+- `speaker` aussi : `low` (gros plan en bas, texte au-dessus : idéal si le visage remplit le cadre), `cover` (plein cadre sans détourage, texte en bas). Le cadrage est recalculé à chaque changement de caméra ; faire commencer une idée sur la coupe.
+- `sequence` : dossier d'images `0000.jpg`… à 30 i/s, pour une animation. Sans générateur d'images, faire des scènes 3D en three.js : voir `exemples/pyramides/` (`npm pack three@0.170.0`, puis `node render.js <dossier three> jobs.json [--still]`, environ 0,25 s par image).
 - `effect` : `slice` (coupé en deux), `dim` (lumières qui s'éteignent), `strike` (mot barré).
 - `custom` : fichier Python avec `draw(img, c) -> img` pour une animation sur mesure (objets qui tombent, balle qui rate…). `c` = `t`, `key` (secondes depuis le mot clé, négatif avant), `duration`, `accent`, `w`, `h`.
 - Réglages : `text_y` (0-1), `align` (`center`/`left`), `small`, `big`.

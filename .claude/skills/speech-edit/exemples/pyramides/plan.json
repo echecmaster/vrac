@@ -1,0 +1,179 @@
+{
+ "input": "cut.mp4",
+ "words": "words_fr.json",
+ "output": "final.mp4",
+ "accent": "#D01F36",
+ "header": [
+  "Sylvain Durif",
+  "Le mystère des pyramides"
+ ],
+ "credit": "Interview : Guillaume Pley · extrait via @evi_tk",
+ "beats": [
+  {
+   "words": [
+    0,
+    5
+   ],
+   "key": "pyramides",
+   "bg": "black",
+   "sequence": "seq/01",
+   "text_y": 0.17
+  },
+  {
+   "words": [
+    6,
+    13
+   ],
+   "key": "théorie",
+   "bg": "paper",
+   "speaker": "poster",
+   "motion": "HOLD"
+  },
+  {
+   "words": [
+    14,
+    20
+   ],
+   "key": "blocs",
+   "bg": "black",
+   "sequence": "seq/03",
+   "text_y": 0.2
+  },
+  {
+   "words": [
+    21,
+    26
+   ],
+   "key": "cordes",
+   "bg": "black",
+   "sequence": "seq/04",
+   "text_y": 0.24,
+   "effect": "slice"
+  },
+  {
+   "words": [
+    27,
+    33
+   ],
+   "key": "vérité",
+   "bg": "black",
+   "speaker": "low",
+   "motion": "HOLD"
+  },
+  {
+   "words": [
+    34,
+    38
+   ],
+   "key": "vénusiens",
+   "bg": "black",
+   "sequence": "seq/06",
+   "text_y": 0.21
+  },
+  {
+   "words": [
+    39,
+    43
+   ],
+   "key": "construit",
+   "bg": "black",
+   "sequence": "seq/07",
+   "text_y": 0.19
+  },
+  {
+   "words": [
+    44,
+    49
+   ],
+   "key": "bâtisseurs",
+   "bg": "accent",
+   "speaker": "circle"
+  },
+  {
+   "words": [
+    50,
+    53
+   ],
+   "key": "secret",
+   "bg": "black",
+   "sequence": "seq/09",
+   "text_y": 0.15
+  },
+  {
+   "words": [
+    54,
+    58
+   ],
+   "key": "donne",
+   "bg": "paper",
+   "speaker": "poster"
+  },
+  {
+   "words": [
+    59,
+    68
+   ],
+   "key": "scoop",
+   "bg": "black",
+   "speaker": "cover",
+   "motion": "HOLD"
+  },
+  {
+   "words": [
+    69,
+    74
+   ],
+   "key": "secret",
+   "bg": "black",
+   "sequence": "seq/12",
+   "text_y": 0.15
+  },
+  {
+   "words": [
+    75,
+    80
+   ],
+   "key": "monde",
+   "bg": "black",
+   "sequence": "seq/13",
+   "text_y": 0.17
+  }
+ ],
+ "sfx": [
+  {
+   "file": "sfx/impact.wav",
+   "at": 5.53,
+   "gain": 0.3
+  },
+  {
+   "file": "sfx/boom.wav",
+   "at": 7.83,
+   "gain": 0.35
+  },
+  {
+   "file": "sfx/snap.wav",
+   "at": 7.83,
+   "gain": 0.5
+  },
+  {
+   "file": "sfx/boom.wav",
+   "at": 10.89,
+   "gain": 0.7
+  },
+  {
+   "file": "sfx/impact.wav",
+   "at": 11.77,
+   "gain": 0.45
+  },
+  {
+   "file": "sfx/tampon.wav",
+   "at": 14.75,
+   "gain": 0.6
+  },
+  {
+   "file": "sfx/boom.wav",
+   "at": 0.0,
+   "gain": 0.35
+  }
+ ]
+}
