@@ -5,14 +5,14 @@ import numpy as np, cv2
 
 def run(*a): subprocess.run(a, check=True)
 
-def ingest(src, out, fps=30, w=1920, h=1080):
+def ingest(src, out, fps=25, w=1920, h=1080):
     run("ffmpeg", "-y", "-v", "error", "-i", src, "-vf",
-        f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}",
+        f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,cas=0.45,fps={fps}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-g", "15", "-pix_fmt", "yuv420p",
         "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", out)
 
-def pcm(path, sr=16000, ch=1):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"],
+def pcm(path, sr=16000, ch=1, af=None):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", *(["-af", af] if af else []), "-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"],
                        capture_output=True, check=True).stdout
     a = np.frombuffer(r, np.float32)
     return a.reshape(-1, ch) if ch > 1 else a
@@ -30,7 +30,7 @@ def shots(path, thr=0.42):
         if prev is not None and cv2.compareHist(prev, h, cv2.HISTCMP_BHATTACHARYYA) > thr and i / fps - cuts[-1] > .25:
             cuts.append(i / fps)
         prev = h
-        if i % 6 == 0:
+        if i % 5 == 0:
             g = cv2.cvtColor(s, cv2.COLOR_BGR2GRAY)
             mv = 0. if pg is None else float(cv2.absdiff(g, pg).mean()); pg = g
             fs = face.detectMultiScale(cv2.resize(g, (640, 360)), 1.15, 6, minSize=(36, 36))

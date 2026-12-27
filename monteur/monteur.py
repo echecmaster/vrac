@@ -26,7 +26,7 @@ class Projet:
         s.dur = t; s.n = round(t * s.fps); s.caps = s.captions()
     def out_t(s, x):
         for c in s.cl:
-            if c["in"] <= x < c["out"]: return c["t"] + float(np.interp(x, c["map"][1], c["map"][0]))
+            if "freeze" not in c and c["in"] <= x < c["out"]: return c["t"] + float(np.interp(x, c["map"][1], c["map"][0]))
     def captions(s):
         """Mots source -> temps de sortie, groupés en blocs courts."""
         ws = []
@@ -62,7 +62,7 @@ def paste(im, sp, cx, cy, sc=1., op=1.):
 
 GRADES = {  # contraste, saturation, ombres BGR, hautes lumières BGR
     "cine": (1.10, 1.10, (10, 3, -5), (-9, 2, 9)), "punch": (1.14, 1.25, (3, 0, 2), (-3, 1, 4)),
-    "froid": (1.12, .85, (16, 5, -8), (6, 1, -5)), "nb": (1.25, 0., (0, 0, 0), (0, 0, 0)), "neutre": (1., 1., (0, 0, 0), (0, 0, 0))}
+    "froid": (1.12, .85, (16, 5, -8), (6, 1, -5)), "nb": (1.25, 0., (0, 0, 0), (0, 0, 0)), "neutre": (1., 1., (0, 0, 0), (0, 0, 0)), "brut": (.86, .72, (12, 12, 12), (-10, -10, -10))}
 @functools.lru_cache(8)
 def lut(g):
     c, _, lo, hi = GRADES[g]; x = np.arange(256) / 255.; s = np.clip(.5 + (x - .5) * c + .04 * np.sin((x - .5) * 2 * np.pi), 0, 1) * 255
@@ -124,8 +124,9 @@ def titre(im, o, t, P):
         for tx, sz, dy, w in ((o["text"], 64, -24, "Black"), (o.get("sub", ""), 34, 34, "Medium")):
             if tx: s, wd = sprite(tx, int(sz * u), col, w); paste(im, s, x0 + 34 * u + wd / 2 - (1 - e) * 90 * u, yy + dy * u, 1, e)
     elif st == "count":
-        v = o["from"] + (o["to"] - o["from"]) * ease(k / (d * .6)); s, _ = sprite(o.get("fmt", "%d") % v, int(o.get("size", 210) * u), P.acc, shadow=True); paste(im, s, o.get("x", .5) * W, y, back(k / .3), out)
+        v = o["from"] + (o["to"] - o["from"]) * ease(k / (d * .35)); s, _ = sprite(o.get("fmt", "%d") % v, int(o.get("size", 210) * u), P.acc, shadow=True); paste(im, s, o.get("x", .5) * W, y, back(k / .3), out)
 def legendes(im, t, P):
+    if any(a <= t < b for a, b in P.p.get('sanslegende', [])): return
     for c in P.caps:
         if c["s"] <= t < c["e"]:
             sz = int(P.p.get("capsize", 74) * P.H / 1080); it = [(sprite(w["w"].upper() if P.p.get("upper", True) else w["w"], sz, P.acc if (w["s"] <= t < w["e"] or w.get("k") and t >= w["s"]) else "#FFFFFF", stroke=max(2, sz // 13)), w) for w in c["w"]]; gap = sz * .36
@@ -135,7 +136,7 @@ def legendes(im, t, P):
             return
 
 class Rendu:
-    def __init__(s, P): s.P = P; s.cap = cv2.VideoCapture(P.src); s.pos = -1; s.last = None; s.sf = s.cap.get(5); s.N = int(s.cap.get(7))
+    def __init__(s, P): s.P = P; s.mk = cv2.VideoCapture(P.p["mask"]) if P.p.get("mask") else None; s.mpos = -1; s.aux = {}; s.cap = cv2.VideoCapture(P.src); s.pos = -1; s.last = None; s.sf = s.cap.get(5); s.N = int(s.cap.get(7))
     def lire(s, t):
         k = min(max(int(t * s.sf + .01), 0), s.N - 1)
         if k == s.pos: return s.last.copy()
@@ -145,16 +146,32 @@ class Rendu:
         ok, f = s.cap.retrieve()
         if ok: s.last = f if f.shape[1::-1] == (s.P.W, s.P.H) else cv2.resize(f, (s.P.W, s.P.H))
         return s.last.copy()
+    def masque(s, t):
+        k = min(max(int(t * 25 + .01), 0), s.N - 1)
+        if k != s.mpos:
+            if k != s.mpos + 1: s.mk.set(cv2.CAP_PROP_POS_FRAMES, k)
+            s.mraw = s.mk.read()[1][..., 0]; s.mpos = k
+        a = cv2.resize(s.mraw, (s.P.W, s.P.H), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255; return np.clip(a * 1.2 - .12, 0, 1)
+    def brut(s, t):
+        """Image + masque pris ailleurs dans le rush (lecteur séparé, mis en cache)."""
+        k = int(t * 25 + .01)
+        if s.aux.get("k") != k: q = s.aux.get("R") or Rendu(s.P); s.aux = dict(R=q, k=k, v=(q.lire(t), q.masque(t)))
+        return s.aux["v"]
     def image(s, n):
         P = s.P; t = n / P.fps; i = max(k for k, c in enumerate(P.cl) if c["t"] <= t + 1e-6); c = P.cl[i]; k = t - c["t"]; x = k / c["d"]
         st = c["freeze"] if "freeze" in c else float(np.interp(k, *c["map"])); im = s.lire(st); fx = c.get("fx", []); z0, z1 = c.get("zoom", [1, 1]); f = c.get("focus", [.5, .5])
+        for o in c.get("scenes", []):
+            if o["t"] <= t < o.get("fin", 1e9): im = effets.SCENES[o["scene"]](im, s.masque(st), t - o["t"], o, s)
         z = z0 + (z1 - z0) * (ease(k / .35) if "punch" in fx else x); dx = dy = 0
         if "crop" in c: a, b, w = c["crop"]; H, W = im.shape[:2]; im = cv2.resize(im[int(b * H):int((b + w) * H), int(a * W):int((a + w) * W)], (W, H), interpolation=cv2.INTER_CUBIC)
         imp = [t - h for h in P.p.get("hits", []) if 0 <= t - h < .45]
         if imp: a = math.exp(-imp[-1] * 9); dx = 26 * a * math.sin(imp[-1] * 70); dy = 20 * a * math.cos(imp[-1] * 83); z = max(z, 1.03) + .07 * a
         if "hand" in fx: dx += 5 * math.sin(t * 1.7); dy += 4 * math.sin(t * 2.3 + 1); z = max(z, 1.02)
         if z > 1.001 or dx or dy: im = cam(im, z, *f, dx, dy)
-        im = bloom(grade(im, c.get("grade", P.p.get("grade", "cine"))), P.p.get("bloom", .22))
+        g0 = c.get("grade", P.p.get("grade", "cine")); src = im; im = grade(im, g0)
+        for a, g in c.get("volets", []):  # volet de colorimétrie qui balaie l'image
+            if t >= a: X = int(P.W * ease((t - a) / .32)); im = np.hstack([grade(src[:, :X], g), im[:, X:]]) if X else im; (0 < X < P.W and cv2.line(im, (X, 0), (X, P.H), (255, 255, 255), 8))
+        if g0 != "brut": im = bloom(im, P.p.get("bloom", .22))
         if imp: im = rgb(im, 14 * math.exp(-imp[-1] * 9))
         im = cv2.multiply(im, vignette(P.W, P.H), scale=1 / 255)
         for kind, dist, side in ((c.get("trans"), k, 1), (P.cl[i + 1].get("trans") if i + 1 < len(P.cl) else P.p.get("fin", "noir"), c["d"] - k, -1)):
@@ -162,6 +179,8 @@ class Rendu:
         if "bars" in fx: h = int(P.H * .11 * ease(k / .4)); im[:h] = 0; im[P.H - h:] = 0
         for o in P.p.get("titles", []): titre(im, o, t, P)
         if not any(o.get("style", "big") == "big" and o["t"] <= t < o["t"] + o["dur"] and not o.get("keepcap") for o in P.p.get("titles", [])): legendes(im, t, P)
+        for o in P.p.get("habillages", []):
+            if o["t"] <= t < o["t"] + o["dur"]: effets.HABILLAGES[o["hab"]](im, t - o["t"], o["dur"], o, P)
         if P.p.get("progress"): cv2.rectangle(im, (0, P.H - 7), (int(P.W * t / P.dur), P.H), hexc(P.acc)[::-1], -1)
         return im
 
@@ -179,19 +198,21 @@ def mixage(P, out):
     import son, soundfile as sf
     from scipy.ndimage import uniform_filter1d, maximum_filter1d
     from analyse import pcm
-    S = son.SR; src = pcm(P.src, S, 2); N = int(P.dur * S); voix = np.zeros((N + S, 2), np.float32); fd = int(.008 * S)
+    S = son.SR; src = pcm(P.src, S, 2, P.p.get("voix")); N = int(P.dur * S); voix = np.zeros((N + S, 2), np.float32); fd = int(.008 * S)
     for c in P.cl:
         if c.get("mute") or "freeze" in c: continue
         n = int(c["d"] * S); q = np.interp(np.arange(n) / S, *c["map"]) * S; x = np.stack([np.interp(q, np.arange(len(src)), src[:, k]) for k in (0, 1)], 1) if c["ramp"] else src[int(c["in"] * S):int(c["in"] * S) + n].copy()
         r = np.ones(len(x)); m = min(fd, len(x) // 2); r[:m] = np.linspace(0, 1, m); r[len(x) - m:] = np.linspace(1, 0, m); i = int(c["t"] * S); voix[i:i + len(x)] += (x * (r * c.get("gain", 1))[:, None]).astype(np.float32)
-    voix = voix[:N]; fxb = np.zeros(N); auto = dict(whip=("whoosh", .32, -.25), zoom=("whoosh", .32, -.25), spin=("whoosh", .32, -.25), glitch=("glitch", .22, -.1), flash=("shutter", .3, -.02))
+    voix = voix[:N]; rms = np.sqrt(uniform_filter1d((voix.mean(1) ** 2).astype(np.float64), int(.05 * S)) + 1e-12)
+    act = rms > np.percentile(rms, 95) * .12  # niveau de la parole seule, ramené à une cible fixe
+    voix = np.tanh(voix * min(P.p.get("voixcible", .16) / np.sqrt((rms[act] ** 2).mean()), 20)); fxb = np.zeros(N); auto = dict(whip=("whoosh", .32, -.25), zoom=("whoosh", .32, -.25), spin=("whoosh", .32, -.25), glitch=("glitch", .22, -.1), flash=("shutter", .3, -.02))
     for c in P.cl:
         if c.get("trans") in auto: nme, g, off = auto[c["trans"]]; son.add(fxb, son.SFX[nme](), c["t"] + off, g)
     for h in P.p.get("hits", []): son.add(fxb, son.impact(), h, .55)
     for s in P.p.get("sfx", []): x = son.SFX[s["name"]](*([s["d"]] if "d" in s else [])); son.add(fxb, x, s["t"] - (len(x) / S if s.get("endsat") else 0), s.get("gain", .4))
-    mix = voix + fxb[:, None]; mu = P.p.get("music")
+    mix = voix + fxb[:, None] * P.p.get("sfxgain", 1); mu = P.p.get("music")
     if mu:
-        m = son.musique(P.dur, mu.get("bpm", 100), mu.get("sections"), mu.get("root", 45)); e = np.sqrt(uniform_filter1d((voix.mean(1) ** 2).astype(np.float64), int(.05 * S))); on = maximum_filter1d((e > .012).astype(np.float32), int(.3 * S))
+        m = son.musique(P.dur, mu.get("bpm", 100), mu.get("sections"), mu.get("root", 45)); e = np.sqrt(uniform_filter1d((voix.mean(1) ** 2).astype(np.float64), int(.05 * S))); on = maximum_filter1d((e > .02).astype(np.float32), int(.45 * S))
         duck = 1 - (1 - mu.get("duck", .28)) * uniform_filter1d(on, int(.25 * S)); m = m * duck * mu.get("gain", .5); m[-2 * S:] *= np.linspace(1, 0, 2 * S); mix = mix + m[:, None]
     sf.write(out, np.clip(mix, -4, 4).astype(np.float32), S, subtype="FLOAT")
 
@@ -203,6 +224,7 @@ def rendu(path, out, j=4):
     open(tmp + "/l.txt", "w").writelines(f"file '{os.path.abspath(p[3])}'\n" for p in ps)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", tmp + "/l.txt", "-i", tmp + "/mix.wav", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", out], check=True)
 
+import effets
 if __name__ == "__main__":
     if sys.argv[1] == "rendu": rendu(*sys.argv[2:4])
     else: P = Projet(sys.argv[2]); cv2.imwrite(sys.argv[4], Rendu(P).image(int(float(sys.argv[3]) * P.fps)))

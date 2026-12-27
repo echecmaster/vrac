@@ -41,19 +41,21 @@ def musique(dur, bpm=100, sections=None, tonique=45):
     hz = lambda m: 440 * 2 ** ((m - 69) / 12); accords = [(0, 3, 7, 10), (-4, 0, 3, 7), (-9, -5, -2, 3), (-2, 2, 5, 9)]
     t = T(.5); kick = np.tanh(2 * np.sin(2 * np.pi * np.cumsum(45 + 130 * np.exp(-t * 32)) / SR) * np.exp(-t * 8))
     t = T(.25); clap = norm(filt(rng.normal(size=len(t)), [900, 5500], "band") * np.exp(-t * 20)); t = T(.06); hat = norm(filt(rng.normal(size=len(t)), 7500, "high") * np.exp(-t * 75))
-    bar = 4 * b; k = 0
-    while k * bar < dur:
-        t0 = k * bar; e = energie(t0); ch = accords[k // 2 % 4]; t = T(bar + .3); env = np.minimum(1, t / .25) * np.minimum(1, (bar + .3 - t) / .3)
-        pad = sum(((hz(tonique + 12 + n) * t * d) % 1 - .5) for n in ch for d in (.997, 1.003)); add(out, filt(pad, 500 + 500 * e, "low") * env, t0, .055)
-        if e >= 1:
-            for s, l in ((0, 1.5), (1.5, 1), (2.5, 1.5)):
-                t = T(l * b); add(out, np.tanh(1.8 * np.sin(2 * np.pi * hz(tonique - 12 + ch[0]) * t)) * np.exp(-t * 1.6), t0 + s * b, .30)
-        if e >= 1:
-            for q in range(8):
-                f = hz(tonique + 24 + ch[(q * 3) % 4]); t = T(.4); add(out, np.sin(2 * np.pi * f * t + 1.5 * np.sin(4 * np.pi * f * t) * np.exp(-t * 12)) * np.exp(-t * 9), t0 + q * b / 2, .07)
-        if e >= 2:
-            for s in (0, 1.75, 2.5): add(out, kick, t0 + s * b, .55)
-            for s in (1, 3): add(out, clap, t0 + s * b, .28)
-            for q in range(8 if e < 3 else 16): add(out, hat, t0 + q * b * (.5 if e < 3 else .25), .10 if q % 2 else .06)
-        k += 1
+    bar = 4 * b; k = 0; bornes = [x[0] for x in sections] + [dur]
+    for i, (deb, _) in enumerate(sections):  # la grille repart à chaque section : le drop tombe pile
+        seg = np.zeros(int((bornes[i + 1] - deb) * SR) + SR); n = 0
+        while n * bar < bornes[i + 1] - deb: _mesure(seg, n * bar, sections[i][1], accords[k // 2 % 4], b, hz, tonique, kick, clap, hat); n += 1; k += 1
+        L = int((bornes[i + 1] - deb) * SR); q = int(deb * SR); x = seg[:L]; m = min(400, L); x[L - m:] *= np.linspace(1, 0, m); out[q:q + L] += x
     return out[:int(dur * SR)]
+
+def _mesure(out, t0, e, ch, b, hz, tonique, kick, clap, hat):
+    if e < 0: return
+    bar = 4 * b; t = T(bar + .3); env = np.minimum(1, t / .05) * np.minimum(1, (bar + .3 - t) / .3)
+    pad = sum(((hz(tonique + 12 + n) * t * d) % 1 - .5) for n in ch for d in (.997, 1.003)); add(out, filt(pad, 500 + 500 * e, "low") * env, t0, .055)
+    if e >= 1:
+        for s, l in ((0, 1.5), (1.5, 1), (2.5, 1.5)): t = T(l * b); add(out, np.tanh(1.8 * np.sin(2 * np.pi * hz(tonique - 12 + ch[0]) * t)) * np.exp(-t * 1.6), t0 + s * b, .30)
+        for q in range(8): f = hz(tonique + 24 + ch[(q * 3) % 4]); t = T(.4); add(out, np.sin(2 * np.pi * f * t + 1.5 * np.sin(4 * np.pi * f * t) * np.exp(-t * 12)) * np.exp(-t * 9), t0 + q * b / 2, .08)
+    if e >= 2:
+        for s in (0, 1, 2, 3): add(out, kick, t0 + s * b, .55)
+        for s in (1, 3): add(out, clap, t0 + s * b, .28)
+        for q in range(8 if e < 3 else 16): add(out, hat, t0 + q * b * (.5 if e < 3 else .25), .10 if q % 2 else .06)
