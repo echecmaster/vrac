@@ -72,7 +72,7 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
   <div id="pop" aria-hidden="true"></div>
   <section id="hub" class="panel">
     <div><h1>Salle de jeux</h1>
-      <div class="cards"><button class="card" id="gBowling"><img alt="" id="iBowling"><b>Bowling</b><span>10 manches, balance le bras</span></button><button class="card" id="gTir"><img alt="" id="iTir"><b>Carabine</b><span>12 balles, vise les planches</span></button><button class="card" id="gBil"><img alt="" id="iBil"><b>Billard</b><span>Jeu de la 8, le téléphone est la queue</span></button><button class="card" id="gDart"><img alt="" id="iDart"><b>Fléchettes</b><span>301 ou 501, lance par-dessus l’épaule</span></button></div>
+      <div class="cards"><button class="card" id="gBowling"><img alt="" id="iBowling"><b>Bowling</b><span>10 manches, balance le bras</span></button><button class="card" id="gTir"><img alt="" id="iTir"><b>Carabine</b><span>12 balles, vise les planches</span></button><button class="card" id="gBil"><img alt="" id="iBil"><b>Billard</b><span>Jeu de la 8, le téléphone est la queue</span></button><button class="card" id="gDart"><img alt="" id="iDart"><b>Fléchettes</b><span>301 ou 501, lance de l’oreille à la poitrine</span></button></div>
       <div class="btns"><div class="slot" style="--c:var(--p0)"><b>Joueur 1</b><span id="h0"></span></div><div class="slot" style="--c:var(--p1)"><b>Joueur 2</b><span id="h1"></span></div><button class="alt snd">Activer le son</button></div>
     </div>
     <div class="qr"><div class="code"></div>Scanne avec ton iPhone, il devient la souris.<br>2 téléphones maximum.</div>
@@ -350,7 +350,7 @@ function phone(){
     const d=rot(q,[0,1,0]),f=[Math.sin(yaw0),Math.cos(yaw0)];
     const swing=Math.atan2(d[0]*f[0]+d[1]*f[1],-d[2]);                         // 0 = bras en bas, + = devant
     if((!down||st.ph==='tir')&&st.mode!=='wait'){point(dt);trail.push([t,cx,cy]);if(trail.length>20)trail.shift()}
-    const now=performance.now(),o={k:'m',t:Math.round(t),x:+cx.toFixed(4),y:+cy.toFixed(4),w:+swing.toFixed(3),a:+toYaw(wrap(aimH-scr0)).toFixed(4),r:+toSpin(roll).toFixed(2),c:+over(d).toFixed(3)};
+    const now=performance.now(),o={k:'m',t:Math.round(t),x:+cx.toFixed(4),y:+cy.toFixed(4),w:+swing.toFixed(3),a:+toYaw(wrap(aimH-scr0)).toFixed(4),r:+toSpin(roll).toFixed(2),c:+over(d).toFixed(3),h:+(Math.hypot(d[0],d[1])>.3?wrap(heading(d)-scr0):0).toFixed(3)};
     if(direct())viaRtc(mot,o);else if(now-sentAt>32){sentAt=now;viaRelay(o)}
   }
   // Comme un volant : aimH = vers où le téléphone est tourné (direction de la balle),
@@ -361,7 +361,7 @@ function phone(){
     const c=[R[1]*X[2]-R[2]*X[1],R[2]*X[0]-R[0]*X[2],R[0]*X[1]-R[1]*X[0]];
     roll=Math.atan2(c[0]*d[0]+c[1]*d[1]+c[2]*d[2],R[0]*X[0]+R[1]*X[1]);
   }
-  // Vitesse du bras vers l'écran (rad/s). sens=1 : balancier par en bas ; sens=-1 : lancer par-dessus l'épaule
+  // Vitesse du bras vers l'écran (rad/s). sens=1 : balancier par en bas ; sens=-1 : geste de l'oreille à la poitrine (fléchettes)
   const ahead=()=>[Math.sin(scr0),Math.cos(scr0)],over=d=>{const F=ahead();return Math.atan2(d[0]*F[0]+d[1]*F[1],d[2])};   // 0 = téléphone dressé, + = vers l'écran
   function arc(t,win,sens){
     const F=ahead(),h=hist.filter(s=>t-s.t<win&&t-s.t>=-20).map(s=>({...s,k:sens*(s.w[0]*F[1]-s.w[1]*F[0])}));if(h.length<4)return null;
@@ -369,9 +369,9 @@ function phone(){
   }
   const measureCue=t=>{const a=arc(t,450,1);return a&&a.v>1.1?{v:+a.v.toFixed(2)}:null};
   function measureDart(t){
-    const a=arc(t,220,-1);if(!a||a.v<2.5)return null;
+    const a=arc(t,220,-1);if(!a||a.v<1.5)return null;
     const l=a.h.at(-1),d=l.d;let wx=0,wy=0;for(const s of a.h)if(s.k>0){wx+=s.w[0];wy+=s.w[1]}const n=Math.hypot(wx,wy)||1;
-    return{v:+a.v.toFixed(2),t:+(over(d)+l.k*clamp((t-l.t)/1000,0,.02)).toFixed(4),h:+wrap(Math.atan2(d[0]+wy/n*.7,d[1]-wx/n*.7)-scr0).toFixed(4)};
+    return{v:+a.v.toFixed(2),t:+(over(d)+l.k*clamp((t-l.t)/1000,0,.02)).toFixed(4),h:+wrap(Math.atan2(d[0]+wy/n*.2,d[1]-wx/n*.2)-scr0).toFixed(4)};
   }
   const DEG=Math.PI/180,dead=(v,z)=>Math.sign(v)*Math.max(0,Math.abs(v)-z);
   const toYaw=h=>clamp(dead(h,3*DEG),-.5,.5)*.11,toSpin=a=>clamp(dead(wrap(a-rollRef),8*DEG)/(42*DEG),-1,1);
@@ -437,7 +437,7 @@ function phone(){
     if(now-seen>1500)a='Aucune donnée des capteurs.';
     else if(!ready){a='Pointe le milieu de l’écran et appuie';b='Tiens l’iPhone comme une télécommande.'}
     else if(now-lastPc>3500)a='Je cherche l’ordi…';
-    else if(down&&st.mode==='dart'){a='Lance par-dessus l’épaule, puis lâche l’appui !';b='Serre bien l’iPhone : c’est l’appui que tu lâches, jamais le téléphone.'}
+    else if(down&&st.mode==='dart'){a='Lance vers la cible et lâche l’appui !';b='Serre bien l’iPhone : c’est l’appui que tu lâches, jamais le téléphone.'}
     else if(down&&(st.mode==='place'||st.mode==='cue')){a='Balance le bras, puis lâche l’appui !';b='Garde bien le téléphone en main.'}
     else if(st.ph==='floor'&&flat){a='Parfait, je suis stable';b='La partie démarre toute seule.'}
     else{a=st.text||'';b=st.sub||''}
@@ -466,7 +466,7 @@ async function pc(){
     p.last=now();if(isDirect)p.directAt=p.last;
     if(p.slot<0){const k=[0,1].find(i=>!alive(slots[i]));if(k!==undefined&&m.k!=='p'){if(slots[k])slots[k].slot=-1;slots[k]=p;p.slot=k;tell(p)}}
     if(m.k==='hi'){p.flat=!!m.f;if(p.ready!==!!m.r){p.ready=!!m.r;tell(p)}}
-    else if(m.k==='m'){if([m.t,m.x,m.y,m.w].every(Number.isFinite)&&m.t>p.t){p.t=m.t;p.x=clamp(m.x,-1.1,1.1);p.y=clamp(m.y,-1.1,1.1);p.w=m.w;p.a=+m.a||0;p.c=clamp(+m.c||0,-3.2,3.2);p.r=+m.r||0}}
+    else if(m.k==='m'){if([m.t,m.x,m.y,m.w].every(Number.isFinite)&&m.t>p.t){p.t=m.t;p.x=clamp(m.x,-1.1,1.1);p.y=clamp(m.y,-1.1,1.1);p.w=m.w;p.a=+m.a||0;p.c=clamp(+m.c||0,-3.2,3.2);p.h=clamp(+m.h||0,-1,1);p.r=+m.r||0}}
     else if(m.k==='p'){const r=now()-m.p;if(r>=0&&r<5000)p.rtt=p.rtt===null||isDirect!==p.rd?r:p.rtt*.7+r*.3;p.rd=isDirect}
     else if(m.k==='e'){if(m.n>p.evt){p.evt=m.n;if(p.slot>=0)onEvent(p,m.e,m.th)}}
     else if(m.k==='offer')answer(p,m.sdp).catch(()=>{});
@@ -486,7 +486,7 @@ async function pc(){
     if(phase==='end')return{...b,mode:'point',text:'Partie finie !',sub:'Pointe un bouton et appuie.'};
     if(phase==='floor'&&me<players.length)return{...b,text:'Pose-moi par terre',sub:'À plat et sans bouger. Pas besoin d’appuyer.'};
     if(me>=players.length)return{...b,text:'Partie en cours',sub:'Tu joueras à la prochaine.'};
-    if(world==='dart'){const P=players[me];if(me!==turn)return{...b,ball:DC[me],text:'Au tour du joueur '+(turn+1),sub:'Il te reste '+P.left};return phase==='lance'?{...b,ball:DC[me],mode:'dart',text:dHint||'Garde appuyé et arme ton bras en arrière',sub:'Puis lance par-dessus l’épaule et lâche l’appui, jamais l’iPhone. Reste '+P.left+'.'}:{...b,ball:DC[me],text:dHint,sub:'Reste '+P.left}}
+    if(world==='dart'){const P=players[me];if(me!==turn)return{...b,ball:DC[me],text:'Au tour du joueur '+(turn+1),sub:'Il te reste '+P.left};return phase==='lance'?{...b,ball:DC[me],mode:'dart',text:dHint||'Garde appuyé, la main près de l’oreille',sub:'iPhone sur la tranche, écran vers la gauche. Lance vers la cible et lâche l’appui, jamais l’iPhone. Reste '+P.left+'.'}:{...b,ball:DC[me],text:dHint,sub:'Reste '+P.left}}
     if(players[me].cpu)return{...b,text:'Partie en cours',sub:'Tu joueras à la prochaine.'};
     if(me!==turn)return{...b,text:players[turn]?.cpu?'L’ordi joue…':'Au tour du joueur '+(turn+1)};
     if(world==='bil')return phase==='vise'?{...b,mode:'point',g:1.7,text:'Pointe pour viser',sub:'Puis garde appuyé et balance le bras, comme au bowling.'}:phase==='coup'?{...b,mode:'cue',text:'Balance le bras, puis lâche l’appui !',sub:'Plus tu vas vite, plus c’est fort.'}:phase==='pose'?{...b,mode:'point',g:1.7,text:'Place la blanche',sub:'Pointe un endroit libre et appuie.'}:{...b,text:phase==='roule'&&bil.force?'Force '+bil.force+' %':''};
@@ -510,7 +510,7 @@ async function pc(){
 
   /* ---------- Son ---------- */
   // Une musique par écran ; tant qu'un fichier n'est pas dans le dossier, l'écran reste simplement sans musique
-  const tracks=Object.fromEntries(Object.entries({hub:'menu.mp3',bowling:'musique.mp3',tir:'carabine.mp3',bil:'billard.mp3',dart:'billard.mp3'}).map(([k,f])=>{const a=new Audio();a.preload='none';a.src=f;a.loop=true;a.volume=.32;return[k,a]}));
+  const tracks=Object.fromEntries(Object.entries({hub:'menu.mp3',bowling:'musique.mp3',tir:'carabine.mp3',bil:'billard.mp3',dart:'flechettes.mp3'}).map(([k,f])=>{const a=new Audio();a.preload='none';a.src=f;a.loop=true;a.volume=.32;return[k,a]}));
   const playMusic=()=>{for(const k in tracks)if(k!==world||muted||!ac)tracks[k].pause();if(ac&&!muted)tracks[world].play().catch(()=>{})};
   let ac=null,roll=null,muted=false;
   function soundOn(){
@@ -666,7 +666,7 @@ async function pc(){
       else if(phase==='vise'&&e==='down'){click();p.c=0;setPhase('coup')}
       else if(phase==='coup'&&e==='up'){if(Number.isFinite(th?.v))struck?.(clamp(th.v,0,30));else{bil.msg='';setPhase('vise')}}
       return}
-    if(world==='dart'){if(phase!=='lance')return;if(e==='down'){held=true;dHint=''}else if(held){held=false;if(th&&[th.v,th.t,th.h].every(Number.isFinite))thrownD?.({v:clamp(th.v,2,30),t:clamp(th.t,-1.5,3),h:clamp(th.h,-1.2,1.2)});else{dHint='Plus d’élan ! Lance vers l’écran et lâche l’appui pendant le geste';tell(p)}}return}
+    if(world==='dart'){if(phase!=='lance')return;if(e==='down'){held=true;dHint=''}else if(held){held=false;if(th&&[th.v,th.t,th.h].every(Number.isFinite))thrownD?.({v:clamp(th.v,2,30),t:clamp(th.t,-1.5,3),h:clamp(th.h,-1.2,1.2)});else{dHint='Plus d’élan ! Lance vers la cible et lâche l’appui pendant le geste';tell(p)}}return}
     if(phase==='tir'){if(e==='down')shoot(p,th);return}
     if(phase==='choose'&&e==='down'&&pick){p.sx=p.x;p.sy=p.y;const i=ballAt(p);if(i>=0){click();pick(i)}}
     else if(phase==='place'){
@@ -1083,9 +1083,9 @@ async function pc(){
       to(x,y){const v=new THREE.Vector3(x,y,.036).project(C);return{x:(v.x+1)/2,y:(1-v.y)/2}},
       // o : qui lance, combien de fléchettes restent, angle du bras
       draw(dt,o){
-        const A=o.arm;if(A===null)tH.set(.085,-.1+Math.sin(clock*1.7)*.003,.68);else tH.set(.08,-.1+.05*Math.cos(A),.74-.22*Math.sin(clamp(A-.9,-1.9,.9)*.8));hand.lerp(tH,1-Math.exp(-(A===null?8:28)*dt));
+        const A=o.arm;if(A===null)tH.set(.085,-.1+Math.sin(clock*1.7)*.003,.68);else tH.set(.085,-.11+.07*Math.cos(clamp(A,-.4,2.4)),.8-.16*Math.sin(clamp(A,-.4,1.6)));hand.lerp(tH,1-Math.exp(-(A===null?8:28)*dt));
         sets.forEach((set,pl)=>set.forEach((d,k)=>{const g=d.g;d.t+=dt;
-          if(pl===o.turn&&k===o.next&&d.st==='off'){g.visible=true;g.position.copy(hand);g.rotation.set(A===null?-.35:clamp((.9-A)*.45,-.5,.7),.06,.3)}
+          if(pl===o.turn&&k===o.next&&d.st==='off'){g.visible=true;g.position.copy(hand);g.rotation.set(A===null?-.35:clamp((Math.PI/2-A)*.5,-.5,.8),.06-(A===null?0:o.head*.8),.3)}
           else if(d.st==='fly'){g.visible=true;const u=Math.min(1,d.t/d.T),z=Math.hypot(d.x,d.y)<.2265?.036:.014;g.position.set(d.from.x+(d.x-d.from.x)*u,d.from.y+(d.y-d.from.y)*u+4*d.arc*u*(1-u),d.from.z+(z-d.from.z)*u);g.rotation.set(.3*(1-2*u)*d.arc*8,(d.x-d.from.x)*-.25,.3+u*5);
             if(u>=1){if(d.far){d.st='fall';d.t=0;d.v=.1}else pin(d,d.x,d.y);zoom.x=d.x;zoom.y=d.y;zoom.at=clock;const f=d.ok;d.ok=null;f?.()}}
           else if(d.st==='fall'){g.visible=d.t<1.2;g.position.set(d.x,Math.max(FY+.01,d.y-4.9*d.t*d.t),.03+d.t*.35);g.rotation.x=-d.t*5}
@@ -1107,11 +1107,11 @@ async function pc(){
       e.innerHTML=`<span>Joueur ${i+1}</span><strong>${p.left}</strong><div>${[0,1,2].map(k=>`<i class="${p.turn[k]?'':'no'}">${p.turn[k]?.name??''}</i>`).join('')}</div><em>${p.turn.length?'Ce tour : '+p.turn.reduce((a,d)=>a+d.pts,0):p.n?'Fléchettes : '+p.n:'&nbsp;'}</em>`});
   }
   // Le geste (angle du bras au lâcher, direction, vitesse) donne le point d'impact.
-  // Le jeu apprend l'angle de lâcher naturel de chacun, vite sur les 3 premières puis très doucement.
+  // iPhone à l'horizontale, droit devant = plein centre. Seule correction : un léger rattrapage, borné à 9°, du retard du pouce.
   function landing(p,th){
-    const b=p.dart??={t:.9,h:0,n:0},soft=v=>Math.sign(v)*Math.min(.5,Math.abs(v)<.2?Math.abs(v):.2+(Math.abs(v)-.2)*.5),s=clamp((th.v-2)/14,0,1);
-    const x=soft((th.h-b.h)*.6),y=soft(-(th.t-b.t)*.34/Math.max(1,th.v/7)+.16*(s-.4)),r=b.n++<3?.3:.04;
-    b.t+=clamp(th.t-b.t,-.6,.6)*r;b.h+=clamp(th.h-b.h,-.35,.35)*r*.3;return{x,y,s};
+    const b=p.dart??={t:0},soft=v=>Math.sign(v)*Math.min(.5,Math.abs(v)<.2?Math.abs(v):.2+(Math.abs(v)-.2)*.5),s=clamp((th.v-1.5)/10,0,1),e=th.t-Math.PI/2;
+    const x=soft(th.h*.52),y=soft(-(e-b.t)*.24/Math.max(1,th.v/7)+.12*(s-.4));
+    if(Math.abs(e)<.6)b.t=clamp(b.t+(e-b.t)*.08,-.16,.16);return{x,y,s};
   }
   async function darting(n){
     await onFloor(n);const M0=dMode;players=Array.from({length:n},()=>({left:M0,turn:[],n:0}));pub.clear();let win=-1;
@@ -1133,7 +1133,7 @@ async function pc(){
     const w=players[win],old=dBest(M0),rec=n===1&&(!old||w.n<old);if(rec)try{localStorage.setItem('recordFlechettes'+M0,w.n)}catch{}
     turn=-1;dHint='';setPhase('end');drawDarts();$('end').hidden=false;pop(n>1?`Joueur ${win+1} gagne !`:rec?'Record : '+w.n+' !':w.n+' fléchettes');jingle([523,659,784,1047,784,1047]);
   }
-  function tickDart(dt,A){const on=phase==='lance';pub.draw(dt,{turn,next:on||phase==='floor'?dNext:-1,arm:on&&held&&A?clamp(A.c||0,-1.8,2):null,cam:menus()?'menu':'jeu'})}
+  function tickDart(dt,A){const on=phase==='lance';pub.draw(dt,{turn,next:on||phase==='floor'?dNext:-1,arm:on&&held&&A?clamp(A.c||0,-1.8,2.6):null,head:A?.h||0,cam:menus()?'menu':'jeu'})}
 
   let prev=now(),slow=.016,uiAt=0,arm=0,rollT=0,gy=0,gs=0;
   rangeCam=range.C;
@@ -1199,7 +1199,7 @@ async function pc(){
       say('floort',miss<0?'C’est parti !':n>1&&ok.includes(true)?`Joueur ${2-miss} prêt, en attente du joueur ${miss+1}`:n>1?'Posez vos téléphones par terre':'Pose ton téléphone par terre');
       if(miss>=0)calmAt=clock;else if(clock-calmAt>.7)calm?.();
     }
-    say('say',phase==='hub'||phase==='lobby'?(online?'':'Connexion au relais…'):phase==='choose'?(b?`${b.name} · ${b.kg.toLocaleString('fr')} kg · ${b.d}`:'Pointe une balle et appuie pour la prendre'):phase==='floor'?'':world==='dart'?(phase==='end'?'':dHint||(phase==='lance'?held?'Lance par-dessus l’épaule et lâche l’appui':'Garde appuyé, arme ton bras en arrière, puis lance':'')):world==='bil'?(bil.msg||(phase==='vise'?'Vise, puis garde appuyé et balance le bras':phase==='coup'?'Balance le bras, puis lâche l’appui':phase==='pose'?'Pointe où poser la blanche et appuie':phase==='roule'&&bil.force?'Force '+bil.force+' %':'')):phase==='place'?(hint||(held?'Balance le bras, puis lâche l’appui':locked?'Place choisie. Reste appuyé et balance le bras':'Pointe pour te placer, puis reste appuyé et balance le bras')):'');
+    say('say',phase==='hub'||phase==='lobby'?(online?'':'Connexion au relais…'):phase==='choose'?(b?`${b.name} · ${b.kg.toLocaleString('fr')} kg · ${b.d}`:'Pointe une balle et appuie pour la prendre'):phase==='floor'?'':world==='dart'?(phase==='end'?'':dHint||(phase==='lance'?held?'Lance vers la cible et lâche l’appui':'iPhone sur la tranche, main à l’oreille : garde appuyé, puis lance':'')):world==='bil'?(bil.msg||(phase==='vise'?'Vise, puis garde appuyé et balance le bras':phase==='coup'?'Balance le bras, puis lâche l’appui':phase==='pose'?'Pointe où poser la blanche et appuie':phase==='roule'&&bil.force?'Force '+bil.force+' %':'')):phase==='place'?(hint||(held?'Balance le bras, puis lâche l’appui':locked?'Place choisie. Reste appuyé et balance le bras':'Pointe pour te placer, puis reste appuyé et balance le bras')):'');
     const rd=slots.map(p=>alive(p)&&p.ready);slots.forEach((p,i)=>{const v=!alive(p)?'Libre':p.ready?'Prêt':'Appuie sur le téléphone';say('s'+i,v);say('h'+i,v)});
     $('play').disabled=!rd[0]&&!rd[1];say('play',rd[0]&&rd[1]?'Jouer à 2':rd[0]||rd[1]?'Jouer seul':'Jouer');
     document.querySelectorAll('.panel button').forEach(e=>e.classList.remove('hot'));if(menus())slots.forEach(p=>{if(alive(p)&&p.ready)button(p)?.classList.add('hot')});
