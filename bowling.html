@@ -35,7 +35,7 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
 .btns{display:flex;gap:14px;flex-wrap:wrap}.alt{background:var(--cream);color:var(--ink);font-size:18px;padding:12px 20px}
 .qr{background:#fff;border-radius:22px;padding:16px;width:min(300px,78vw);text-align:center;font-weight:700}.qr svg{display:block;width:100%;height:auto}
 #lost{background:#14302fcc;color:#fff;font-size:26px;font-weight:800}#lost .qr{color:var(--ink);font-size:16px}
-#end{align-items:flex-end;padding-bottom:90px}
+#end{align-content:flex-end;padding-bottom:8vh}.big .row{opacity:1}
 .cur{position:absolute;left:0;top:0;width:46px;height:46px;margin:-23px;border-radius:50%;border:7px solid var(--c);background:#ffffffb0;box-shadow:0 0 0 3px #fff,0 4px 12px #0005;pointer-events:none;will-change:transform;z-index:9}
 .cur::after{content:"";position:absolute;inset:11px;border-radius:50%;background:var(--c)}
 @media(max-width:760px){.row{grid-template-columns:34px repeat(9,1fr) 1.5fr 40px;font-size:12px}.row>:first-child{font-size:0}.row>:first-child::first-letter{font-size:16px}.row>:last-child{font-size:17px}}
@@ -64,6 +64,7 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
 </main>
 <main id="tel" hidden><button id="tap"><span id="orb"></span><span id="big">Appuie pour commencer</span><span id="small">Tiens bien ton téléphone à chaque lancer : tu lâches l'appui, jamais l'iPhone. Garde de la place autour de toi.</span></button></main>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 const $=i=>document.getElementById(i),say=(i,t)=>{if($(i).textContent!==t)$(i).textContent=t};
@@ -327,8 +328,8 @@ async function pc(){
   const setPhase=p=>{phase=p;tellAll()};
   const active=()=>slots[turn];
 
-  const [{default:QR},THREE,{RoomEnvironment},{default:RAPIER}]=await Promise.all([import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm'),import('three'),import('three/addons/environments/RoomEnvironment.js'),import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js').then(m=>({default:m.default?.init?m.default:m}))]);
-  const qr=QR(0,'M');qr.addData(url);qr.make();document.querySelectorAll('.code').forEach(e=>e.innerHTML=qr.createSvgTag({scalable:true,margin:1}));
+  const [THREE,{RoomEnvironment},{default:RAPIER}]=await Promise.all([import('three'),import('three/addons/environments/RoomEnvironment.js'),import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js').then(m=>({default:m.default?.init?m.default:m}))]);
+  const qr=qrcode(0,'M');qr.addData(url);qr.make();document.querySelectorAll('.code').forEach(e=>e.innerHTML=qr.createSvgTag({scalable:true,margin:1}));
   await RAPIER.init();const phys=makePhysics(RAPIER);
 
   /* ---------- Son ---------- */
@@ -534,10 +535,10 @@ async function pc(){
     // Joueurs : le lanceur, bras animé par le téléphone ; l'autre attend
     if(phase==='place'&&A&&!locked&&!held)px=ease(px,clamp(A.sx*.52,-.42,.42),16,dt);
     const aimT=phase==='place'&&held&&A?clamp(A.w,-1.5,2.2):phase==='place'?.55:phase==='roll'&&clock-rollT<.9?2.1:0;arm=ease(arm,aimT,held?40:10,dt);
-    folks.forEach((m,i)=>{const show=i<players.length&&phase!=='lobby'||phase==='lobby'&&alive(slots[i]);m.g.visible=m.sh.visible=show;if(!show)return;
-      const act=i===turn&&(phase==='place'||phase==='roll'||phase==='result'),tx=phase==='lobby'?-.25+i*.75:act?px-.25:-1.5-i*.1,tz=phase==='lobby'?.9:act?.75:1.3;
+    const front=phase==='lobby'||phase==='end';folks.forEach((m,i)=>{const show=i<players.length&&phase!=='lobby'||phase==='lobby'&&alive(slots[i]);m.g.visible=m.sh.visible=show;if(!show)return;
+      const act=i===turn&&(phase==='place'||phase==='roll'||phase==='result'),tx=front?-.25+i*.75:act?px-.25:-1.5-i*.1,tz=front?.9:act?.75:1.3;
       m.x=ease(m.x,tx,6,dt);m.z=ease(m.z,tz,6,dt);m.g.position.set(m.x,act?0:Math.abs(Math.sin(clock*2.4+i))*.012,m.z);m.sh.position.set(m.x,.005,m.z);
-      m.g.rotation.y=ease(m.g.rotation.y,phase==='lobby'?Math.PI-.5:act?0:-.7,6,dt);m.R.rotation.x=act?arm:0;m.R.rotation.z=act?0:.16;m.L.rotation.z=act?-.16-.5*clamp(arm,0,1):-.16});
+      m.g.rotation.y=ease(m.g.rotation.y,front?Math.PI-.5:act?0:-.7,6,dt);m.R.rotation.x=act?arm:0;m.R.rotation.z=act?0:.16;m.L.rotation.z=act?-.16-.5*clamp(arm,0,1):-.16});
     const o=balls[inHand>=0?inHand:rolling>=0?rolling:0].g;let shade=false;
     if(inHand>=0){const m=folks[turn];o.position.set(m.g.position.x+.25,1.2-Math.cos(arm)*.62,m.z-Math.sin(arm)*.62);o.rotation.set(arm,0,0);shade=true}
     else if(rolling>=0){o.position.copy(phys.ball.translation());o.quaternion.copy(phys.ball.rotation());shade=o.position.y>.05&&o.position.z>LANE.end}
