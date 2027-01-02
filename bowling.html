@@ -44,6 +44,8 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
 #tel{position:fixed;inset:0;background:var(--c,#14302f);color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
 #tap{position:absolute;inset:0;width:100%;border-radius:0;background:none;transform:none!important;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:30px;font-size:30px;line-height:1.15;-webkit-user-select:none;user-select:none;outline:0}
 #tap span{pointer-events:none}#orb{width:min(58vw,240px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff9,#fff0 42%),var(--ball,#ffffff38);box-shadow:inset 0 -18px 40px #0004,0 14px 30px #0003;transition:transform .12s}
+#quit{position:absolute;left:14px;bottom:12px;font-size:16px;padding:8px 18px;border-radius:999px}
+#floor{flex-direction:column;justify-content:flex-start;padding-top:9vh;gap:22px;flex-wrap:nowrap}#floor h2{margin:0;font-size:clamp(34px,5.4vw,76px);line-height:1;color:#fff;-webkit-text-stroke:8px var(--ink);paint-order:stroke fill;text-align:center}#floor .slot{font-size:20px;min-width:210px;transition:background .2s}#floor .slot.ok{background:#ffcf33}#floor .slot b{font-size:24px}
 #home{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;min-height:52px;padding:10px 22px;font-size:19px;background:#fff;color:var(--ink);border-radius:999px;transform:none!important}#home.sure{background:#ffcf33}
 .down #orb{transform:scale(1.16)}#small{font-size:16px;font-weight:700;opacity:.85;max-width:20em}
 </style>
@@ -60,10 +62,12 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
     <div class="qr"><div class="code"></div>Scanne avec ton iPhone.<br>Un téléphone par joueur, 2 maximum.</div>
   </section>
   <section id="lost" class="panel" hidden><div id="lostmsg"></div><div class="qr"><div class="code"></div>Rallume l'écran du téléphone ou rescanne le code.</div></section>
+  <section id="floor" class="panel" hidden><h2 id="floort"></h2><div class="slots"><div class="slot" style="--c:var(--p0)"><b>Joueur 1</b><span id="f0"></span></div><div class="slot" id="fs1" style="--c:var(--p1)"><b>Joueur 2</b><span id="f1"></span></div></div></section>
+  <button id="quit" class="alt" hidden>Menu</button>
   <section id="end" class="panel" hidden><button id="again">Rejouer</button><button id="menu" class="alt">Retour au menu</button></section>
   <div id="say" role="status"></div><div id="net"></div>
 </main>
-<main id="tel" hidden><button id="tap"><span id="orb"></span><span id="big">Appuie pour commencer</span><span id="small">Tiens bien ton téléphone à chaque lancer : tu lâches l'appui, jamais l'iPhone. Garde de la place autour de toi.</span></button><button id="home" hidden>Accueil</button></main>
+<main id="tel" hidden><button id="tap"><span id="orb"></span><span id="big">Appuie pour commencer</span><span id="small">Tiens bien ton téléphone à chaque lancer : tu lâches l'appui, jamais l'iPhone. Garde de la place autour de toi.</span></button><button id="home" hidden>Menu</button></main>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
@@ -123,11 +127,12 @@ function makePhysics(R){
     box(lo,hi,-.3,-.09,LANE.end,0,.05);
     box(s>0?g:-g-.1,s>0?g+.1:-g,-.3,.02,LANE.deck,0,.05);
     box(s>0?g:-g-.1,s>0?g+.1:-g,-.6,1,-20.6,LANE.deck,.3,.3);}
-  const ring=(...ix)=>{const o=[];for(const i of ix){const [y,r]=PROFILE[i];for(let k=0;k<12;k++){const a=k*Math.PI/6;o.push(Math.cos(a)*r,y,Math.sin(a)*r)}}return new Float32Array(o)};
+  // Contact 22 % plus large que l'image : les quilles s'entraînent mieux, sans strike automatique
+  const ring=(...ix)=>{const o=[];for(const i of ix){const y=PROFILE[i][0],r=PROFILE[i][1]*(y>.02?1.22:1);for(let k=0;k<12;k++){const a=k*Math.PI/6;o.push(Math.cos(a)*r,y,Math.sin(a)*r)}}return new Float32Array(o)};
   const parts=[[ring(0,2,3,4,5,6),1],[ring(6,7,9),.33],[ring(9,12,13,15),.2]];
   const pins=PINS.map(()=>{
     const b=w.createRigidBody(R.RigidBodyDesc.dynamic().setAngularDamping(.4).setLinearDamping(.05));
-    for(const [p,m] of parts)w.createCollider(R.ColliderDesc.convexHull(p).setMass(m).setFriction(.35).setRestitution(.55),b);
+    for(const [p,m] of parts)w.createCollider(R.ColliderDesc.convexHull(p).setMass(m*.8).setFriction(.3).setRestitution(.7),b);
     return {b,up:true};
   });
   const ball=w.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(0));
@@ -135,7 +140,7 @@ function makePhysics(R){
   const zero={x:0,y:0,z:0};let cur=null,gutter=false;
   const P={pins,ball,
     set(i,x,z){const b=pins[i].b;pins[i].up=true;b.setEnabled(true);b.setTranslation({x,y:0,z},true);b.setRotation({x:0,y:0,z:0,w:1},true);b.setLinvel(zero,true);b.setAngvel(zero,true);b.sleep()},
-    rack(){PINS.forEach(([x,z],i)=>P.set(i,x,z));ball.setEnabled(false)},
+    rack(){const j=()=>(Math.random()-.5)*.01;PINS.forEach(([x,z],i)=>P.set(i,x+j(),z+j()));ball.setEnabled(false)},
     drop(i){pins[i].up=false;pins[i].b.setEnabled(false)},
     // v : m/s, yaw : rad (+ = droite), spin : -1..1 (+ = droite), b : {kg, hook}
     launch(x,v,yaw,spin,b){cur={spin,b};gutter=false;bc.setMass(b.kg);ball.setEnabled(true);
@@ -167,16 +172,18 @@ function phone(){
   const direct=()=>ctl?.readyState==='open'&&mot?.readyState==='open'&&performance.now()-directAt<2500;
   const viaRelay=(o,qos=0)=>{if(online)c.publish(up,JSON.stringify({i:id,s:sess,...o}),{qos})};
   const viaRtc=(ch,o)=>{try{if(ch?.readyState==='open')ch.send(JSON.stringify(o))}catch{}};
-  const hello=()=>viaRelay({k:'hi',r:ready});
+  const hello=()=>{const o={k:'hi',r:ready,f:flat};viaRelay(o);viaRtc(ctl,o)};
   // Un appui ou un lancer part par les deux chemins ; l'ordi garde le premier arrivé.
   const event=(e,th)=>{const o={k:'e',n:++evt,e,th};viaRtc(ctl,o);viaRelay(o,1)};
-  setInterval(()=>{hello();viaRtc(ctl,{k:'hi',r:ready})},1000);
+  setInterval(hello,1000);
 
   function receive(m,isDirect){
     lastPc=performance.now();if(isDirect)directAt=lastPc;
     if(m.p)isDirect?viaRtc(ctl,{k:'p',p:m.p}):viaRelay({k:'p',p:m.p});
     if(m.answer&&rtc?.signalingState==='have-local-offer')rtc.setRemoteDescription({type:'answer',sdp:m.answer}).catch(()=>{});
-    if(m.st&&m.n>lastN){lastN=m.n;st=m.st;
+    if(m.st&&m.n>lastN){lastN=m.n;const was=st.ph;st=m.st;
+      if(st.ph==='choose'&&was!=='choose'){yaw0=scr0;pitch0=pitchC}
+      if(st.ph==='lobby'&&was&&was!=='lobby'){ready=false;hello()}                // retour au menu : on revise l'écran
       $('tel').style.setProperty('--c',COL[st.slot]||'#14302f');$('tel').style.setProperty('--ball',st.ball||'#ffffff38')}
   }
   /* Liaison directe (WebRTC), relancée tant qu'elle n'est pas ouverte */
@@ -198,11 +205,11 @@ function phone(){
   const mul=(a,b)=>[a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
   const rot=(q,v)=>mul(mul(q,[0,...v]),[q[0],-q[1],-q[2],-q[3]]).slice(1);
   const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),HX=16*Math.PI/180,HY=10*Math.PI/180;
-  let q=null,tq=0,hist=[],axis=[0,1,0],yaw0=0,pitch0=0,cx=0,cy=0,px=0,py=0,sentAt=0;
+  let q=null,tq=0,hist=[],axis=[0,1,0],yaw0=0,pitch0=0,scr0=0,pitchC=0,aimH=0,roll=0,rollRef=0,movedAt=0,flat=false,cx=0,cy=0,px=0,py=0,sentAt=0;
   const heading=d=>Math.atan2(d[0],d[1]);
   function calibrate(){
     const top=rot(q,[0,1,0]);axis=Math.abs(top[2])>.7?[0,0,-1]:[0,1,0];      // tenu debout : on vise avec le dos
-    const d=rot(q,axis);yaw0=heading(d);pitch0=Math.asin(clamp(d[2],-1,1));cx=cy=px=py=0;
+    const d=rot(q,axis);yaw0=scr0=aimH=heading(d);pitch0=pitchC=Math.asin(clamp(d[2],-1,1));cx=cy=px=py=0;   // scr0 : direction de l'écran
   }
   function onOrient(e){
     if(e.alpha==null||e.beta==null)return;
@@ -212,22 +219,36 @@ function phone(){
     if(q&&dt>.002){
       let w=[0,0,0];
       if(dt<.2){const d=mul(n,[q[0],-q[1],-q[2],-q[3]]),s=d[0]<0?-1:1,l=Math.hypot(d[1],d[2],d[3]),k=l>1e-6?s*2*Math.atan2(l,Math.abs(d[0]))/l/dt:0;w=[d[1]*k,d[2]*k,d[3]*k]}
-      hist.push({t,w,d:rot(n,[0,1,0])});if(hist.length>40)hist.shift();
+      if(Math.hypot(...w)>.06)movedAt=seen;
+      const d=rot(n,[0,1,0]);steer(n,d);hist.push({t,w,d,roll});if(hist.length>40)hist.shift();
     }
     if(q&&dt<=.002)return;
     q=n;tq=t;if(!ready)return;
     const d=rot(q,[0,1,0]),f=[Math.sin(yaw0),Math.cos(yaw0)];
     const swing=Math.atan2(d[0]*f[0]+d[1]*f[1],-d[2]);                         // 0 = bras en bas, + = devant
     if(!down&&st.mode!=='wait')point(dt);
-    const now=performance.now(),o={k:'m',t:Math.round(t),x:+cx.toFixed(4),y:+cy.toFixed(4),w:+swing.toFixed(3)};
+    const now=performance.now(),o={k:'m',t:Math.round(t),x:+cx.toFixed(4),y:+cy.toFixed(4),w:+swing.toFixed(3),a:+toYaw(wrap(aimH-scr0)).toFixed(4),r:+toSpin(roll).toFixed(2)};
     if(direct())viaRtc(mot,o);else if(now-sentAt>32){sentAt=now;viaRelay(o)}
   }
+  // Comme un volant : aimH = vers où le téléphone est tourné (direction de la balle),
+  // roll = son inclinaison autour de l'axe de profondeur, + = vers la droite (effet).
+  function steer(n,d){
+    if(Math.hypot(d[0],d[1])>.5){let h=heading(d);if(Math.cos(h-scr0)<0)h+=Math.PI;aimH=wrap(h)}    // bras en bas : on garde la dernière direction
+    const R=[Math.cos(aimH),-Math.sin(aimH),0],X=rot(n,[1,0,0]);
+    const c=[R[1]*X[2]-R[2]*X[1],R[2]*X[0]-R[0]*X[2],R[0]*X[1]-R[1]*X[0]];
+    roll=Math.atan2(c[0]*d[0]+c[1]*d[1]+c[2]*d[2],R[0]*X[0]+R[1]*X[1]);
+  }
+  const DEG=Math.PI/180,dead=(v,z)=>Math.sign(v)*Math.max(0,Math.abs(v)-z);
+  const toYaw=h=>clamp(dead(h,3*DEG),-.5,.5)*.11,toSpin=a=>clamp(dead(wrap(a-rollRef),8*DEG)/(42*DEG),-1,1);
+  // Posé à plat et immobile depuis plus d'une seconde (une main, même calme, tremble plus que ça)
+  setInterval(()=>{if(!q)return;const f=Math.abs(rot(q,[0,0,1])[2])>.96&&performance.now()-movedAt>1200;if(f!==flat){flat=f;hello()}},100);
   function point(dt){
     const d=rot(q,axis),pitch=Math.asin(clamp(d[2],-1,1));if(Math.abs(d[2])>.9)return;
     let x=wrap(heading(d)-yaw0)/HX,y=(pitch-pitch0)/HY;
     // Dépasser le bord emmène le centre avec soi : le curseur se recentre tout seul.
-    if(Math.abs(x)>1.05){yaw0=wrap(yaw0+(x-Math.sign(x)*1.05)*HX);x=Math.sign(x)*1.05}
-    if(Math.abs(y)>1.05){pitch0+=(y-Math.sign(y)*1.05)*HY;y=Math.sign(y)*1.05}
+    // Décalage limité, pour que ramasser ou secouer le téléphone ne dérègle rien.
+    if(Math.abs(x)>1.05){yaw0=scr0+clamp(wrap(yaw0+(x-Math.sign(x)*1.05)*HX-scr0),-.2,.2);x=Math.sign(x)*1.05}
+    if(Math.abs(y)>1.05){pitch0=pitchC+clamp(pitch0+(y-Math.sign(y)*1.05)*HY-pitchC,-.3,.3);y=Math.sign(y)*1.05}
     const vx=(x-px)/dt,vy=(y-py)/dt,sp=Math.hypot(vx,vy),k=clamp(.25+sp*.6,0,1);px=x;py=y;
     // Filtre fort à l'arrêt, nul en mouvement, avec 20 ms d'avance prédite
     const ahead=Math.min(1,sp*.5)*.02;cx+=(x+vx*ahead-cx)*k;cy+=(y+vy*ahead-cy)*k;
@@ -235,13 +256,17 @@ function phone(){
   // Force, direction et effet, à partir des 300 ms avant le lâcher
   function measure(t){
     const h=hist.filter(s=>t-s.t<300&&t-s.t>=-20);if(h.length<4)return null;
-    let sum=[0,0,0],tw=0,sp=[];
-    for(const {w,d} of h){const k=w[0]*d[0]+w[1]*d[1]+w[2]*d[2],s=[w[0]-d[0]*k,w[1]-d[1]*k,w[2]-d[2]*k];
-      sp.push(Math.hypot(...s));tw+=k;sum=sum.map((v,i)=>v+s[i])}
-    sp.sort((a,b)=>b-a);const peak=sp.slice(0,4).reduce((a,b)=>a+b)/4;tw/=h.length;
-    if(peak<2.2)return null;
-    let yaw=wrap(Math.atan2(-sum[1],sum[0])-yaw0);if(Math.abs(yaw)>Math.PI/2)yaw=wrap(yaw+Math.PI);
-    return{v:+clamp(3.4+peak*.72,4.6,11).toFixed(2),yaw:+(clamp(yaw,-.5,.5)*.11).toFixed(4),spin:+clamp(Math.sign(tw)*Math.max(0,Math.abs(tw)-1)/5,-1,1).toFixed(2)};
+    const sp=[],end=h.filter(x=>t-x.t<110);let sum=[0,0,0],fx=0,fy=0;
+    for(const {w,d} of h){const k=w[0]*d[0]+w[1]*d[1]+w[2]*d[2],v=[w[0]-d[0]*k,w[1]-d[1]*k,w[2]-d[2]*k];   // sans la torsion
+      sp.push(Math.hypot(...v));sum=sum.map((n,i)=>n+v[i])}
+    sp.sort((a,b)=>b-a);const peak=sp.slice(0,4).reduce((a,b)=>a+b)/4;if(peak<2.2)return null;
+    // Direction : surtout là où pointe le téléphone au lâcher, un peu le plan du balancier
+    for(const {d} of end){fx+=d[0];fy+=d[1]}const e=end.length||1,S=[Math.sin(scr0),Math.cos(scr0)];fx/=e;fy/=e;
+    if(fx*S[0]+fy*S[1]<0){fx=-fx;fy=-fy}
+    let gx=-sum[1],gy=sum[0];const g=Math.hypot(...sum)||1;gx/=g;gy/=g;if(gx*S[0]+gy*S[1]<0){gx=-gx;gy=-gy}
+    const yaw=wrap(Math.atan2(fx+gx*.35,fy+gy*.35)-scr0);
+    let rs=0,rc=0;for(const x of end){rs+=Math.sin(x.roll);rc+=Math.cos(x.roll)}
+    return{v:+clamp(3.4+peak*.72,4.6,11).toFixed(2),yaw:+toYaw(yaw).toFixed(4),spin:+toSpin(Math.atan2(rs,rc)).toFixed(2)};
   }
 
   const tap=$('tap');
@@ -259,8 +284,9 @@ function phone(){
   addEventListener('touchmove',e=>e.preventDefault(),{passive:false});addEventListener('contextmenu',e=>e.preventDefault());
   tap.addEventListener('pointerdown',e=>{
     if(!started||!q||down||!e.isPrimary)return;
-    if(!ready){calibrate();ready=true;hello();viaRtc(ctl,{k:'hi',r:true});return}
+    if(!ready){calibrate();ready=true;hello();viaRtc(ctl,{k:'hi',r:true,f:flat});return}
     try{tap.setPointerCapture(e.pointerId)}catch{}
+    rollRef=Math.round(roll/(Math.PI/2))*Math.PI/2;                         // tenu à plat ou sur la tranche, les deux marchent
     down=true;tap.classList.add('down');event('down');draw();
   });
   const release=e=>{if(!down)return;down=false;tap.classList.remove('down');event('up',st.mode==='place'?measure(e.timeStamp):null);draw()};
@@ -269,12 +295,13 @@ function phone(){
   let sureAt=-1e9;
   $('home').onclick=()=>{if(down)return;if(performance.now()-sureAt<3000){sureAt=-1e9;event('home')}else sureAt=performance.now();draw()};
   function draw(){
-    if(!started)return;$('home').hidden=!ready||!st.home||down;const sure=performance.now()-sureAt<3000;$('home').classList.toggle('sure',sure);say('home',sure?'Appuie encore pour quitter la partie':'Accueil');
+    if(!started)return;$('home').hidden=!ready||st.home===false||down;const sure=performance.now()-sureAt<3000;$('home').classList.toggle('sure',sure);say('home',sure?'Appuie encore pour quitter':'Menu');
     const now=performance.now();let a,b='';
     if(now-seen>1500)a='Aucune donnée des capteurs.';
     else if(!ready){a='Pointe le milieu de l’écran et appuie';b='Tiens l’iPhone comme une télécommande.'}
     else if(now-lastPc>3500)a='Je cherche l’ordi…';
     else if(down&&st.mode==='place'){a='Balance le bras, puis lâche l’appui !';b='Garde bien le téléphone en main.'}
+    else if(st.ph==='floor'&&flat){a='Parfait, je suis stable';b='La partie démarre toute seule.'}
     else{a=st.text||'';b=st.sub||''}
     say('big',a);say('small',b);
   }
@@ -300,8 +327,8 @@ async function pc(){
   function handle(p,m,isDirect){
     p.last=now();if(isDirect)p.directAt=p.last;
     if(p.slot<0){const k=[0,1].find(i=>!alive(slots[i]));if(k!==undefined&&m.k!=='p'){if(slots[k])slots[k].slot=-1;slots[k]=p;p.slot=k;tell(p)}}
-    if(m.k==='hi'){if(p.ready!==!!m.r){p.ready=!!m.r;tell(p)}}
-    else if(m.k==='m'){if([m.t,m.x,m.y,m.w].every(Number.isFinite)&&m.t>p.t){p.t=m.t;p.x=clamp(m.x,-1.1,1.1);p.y=clamp(m.y,-1.1,1.1);p.w=m.w}}
+    if(m.k==='hi'){p.flat=!!m.f;if(p.ready!==!!m.r){p.ready=!!m.r;tell(p)}}
+    else if(m.k==='m'){if([m.t,m.x,m.y,m.w].every(Number.isFinite)&&m.t>p.t){p.t=m.t;p.x=clamp(m.x,-1.1,1.1);p.y=clamp(m.y,-1.1,1.1);p.w=m.w;p.a=+m.a||0;p.r=+m.r||0}}
     else if(m.k==='p'){const r=now()-m.p;if(r>=0&&r<5000)p.rtt=p.rtt===null||isDirect!==p.rd?r:p.rtt*.7+r*.3;p.rd=isDirect}
     else if(m.k==='e'){if(m.n>p.evt){p.evt=m.n;if(p.slot>=0)onEvent(p,m.e,m.th)}}
     else if(m.k==='offer')answer(p,m.sdp).catch(()=>{});
@@ -315,14 +342,15 @@ async function pc(){
   // Ce que chaque téléphone affiche et a le droit de faire
   const view=p=>{
     if(p.slot<0)return{slot:-1,mode:'wait',text:'Il y a déjà 2 joueurs.'};
-    const me=p.slot,b={slot:me,mode:'wait',text:'',home:phase!=='lobby'};
+    const me=p.slot,b={slot:me,mode:'wait',text:'',home:phase!=='lobby',ph:phase};
     if(phase==='lobby')return{...b,mode:'point',text:'Tu es le joueur '+(me+1),sub:'Pointe « Jouer » et appuie.'};
     if(phase==='end')return{...b,mode:'point',text:'Partie finie !',sub:'Pointe un bouton et appuie.'};
+    if(phase==='floor'&&me<players.length)return{...b,text:'Pose-moi par terre',sub:'À plat et sans bouger. Pas besoin d’appuyer.'};
     if(me>=players.length)return{...b,text:'Partie en cours',sub:'Tu joueras à la prochaine.'};
     if(me!==turn)return{...b,text:'Au tour du joueur '+(turn+1)};
     const ball=BALLS[players[me].ball].c;
     if(phase==='choose')return{...b,mode:'point',text:'Choisis ta balle',sub:'Pointe une balle et appuie.'};
-    if(phase==='place')return{...b,ball,mode:'place',text:locked?'Reste appuyé et balance le bras':'Pointe pour te placer',sub:locked?'Un appui court pour te replacer.':'Reste appuyé pour tenir la balle, balance, lâche l’appui.'};
+    if(phase==='place')return{...b,ball,mode:'place',text:locked?'Reste appuyé et balance le bras':'Pointe pour te placer',sub:'Tourne-le pour la direction, penche-le pour l’effet.'};
     return{...b,ball,text:'Et c’est parti !'};
   };
   let stN=Date.now();const tell=p=>sendTo(p,{st:view(p),n:++stN}),tellAll=()=>peers.forEach(p=>{if(alive(p))tell(p)});
@@ -432,7 +460,7 @@ async function pc(){
     const arm=s=>{const a=new THREE.Group();a.position.set(s*.25,1.2,0);g.add(a);mesh(new THREE.CapsuleGeometry(.052,.42,6,14),shirt,0,-.24,0,a);mesh(new THREE.SphereGeometry(.068,18,14),skin[i],0,-.53,0,a);return a};
     const L=arm(-1);L.rotation.z=-.16;const R=arm(1);const sh=blob(.85);scene.add(g);return{g,L,R,sh,x:0,z:1}});
   // Ligne de visée
-  const guide=new THREE.Group();scene.add(guide);for(let i=0;i<9;i++){const o=mesh(dotG,new THREE.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.95-.09*i}),0,.006,-.35-i*.42,guide);o.rotation.x=-Math.PI/2;}
+  const guide=new THREE.Group();scene.add(guide);for(let i=0;i<22;i++){const o=mesh(dotG,new THREE.MeshBasicMaterial({color:'#d81e5b',transparent:true,opacity:1-.025*i}),0,.006,-.5-i*.75,guide);o.rotation.x=-Math.PI/2;o.scale.set(1.3+i*.08,2.2+i*.5,1)}
   const halo=mesh(new THREE.RingGeometry(.15,.185,40),new THREE.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.9,side:THREE.DoubleSide}),0,0,0);
 
   /* ---------- Caméra et curseurs ---------- */
@@ -472,7 +500,9 @@ async function pc(){
       return `<div class="row ${i===turn&&!big?'on':''}" style="--c:${COL[i]}"><span>Joueur ${i+1}</span>${fr.map((x,k)=>`<div class="fr ${i===turn&&k===f?'now':''}"><div>${Array.from({length:k===9?3:2},(_,j)=>`<i>${x.m?.[j]??''}</i>`).join('')}</div><b>${x.total??''}</b></div>`).join('')}<span>${tot}</span></div>`}).join('');
   }
   async function game(n){
-    players=Array.from({length:n},()=>({rolls:(params.get('essai')?.split(',')||[]).map(Number),ball:2}));turn=0;$('lobby').hidden=$('end').hidden=true;stand();
+    players=Array.from({length:n},()=>({rolls:(params.get('essai')?.split(',')||[]).map(Number),ball:2}));turn=0;$('lobby').hidden=$('end').hidden=$('board').hidden=true;stand();
+    // Départ : tous les téléphones posés à plat et immobiles, en même temps
+    calmAt=clock;$('fs1').hidden=n<2;$('floor').hidden=false;setPhase('floor');await new Promise(r=>calm=r);calm=null;$('floor').hidden=true;jingle([523,784]);
     for(let f=0;f<10;f++)for(turn=0;turn<n;turn++){
       if(n>1){drawBoard(false,f);pop('Joueur '+(turn+1))}
       while(!score(players[turn].rolls)[f].done)await bowl(f);
@@ -504,17 +534,18 @@ async function pc(){
     rack.unshift(bi);coming=bi;balls[bi].g.visible=true;balls[bi].z=RZ;balls[bi].g.position.set(RX,RY,RZ);
     if(done&&f<9){drawBoard(true);await wait(2);drawBoard(false,f)}
   }
-  let inHand=-1,rolling=-1,sweep=null,onStep=null,acc=0;const pinV=new Array(10).fill(0);
+  let inHand=-1,rolling=-1,sweep=null,onStep=null,acc=0,calm=null,calmAt=0;const pinV=new Array(10).fill(0);
   $('play').onclick=()=>{if(phase!=='lobby')return;const r=slots.map(p=>alive(p)&&p.ready);if(!r[0]&&r[1]){const p=slots[1];slots[1]=slots[0];slots[0]=p;p.slot=0;if(slots[1])slots[1].slot=1}if(r[0]||r[1])game(r[0]&&r[1]?2:1)};
   $('again').onclick=()=>{if(phase==='end')game(players.length)};
   // Abandonne la partie où qu'elle en soit : plus rien ne relance la suite du tour en attente
   function goHome(){
-    pick=thrown=onStep=sweep=coming=null;timers.length=0;
+    pick=thrown=onStep=sweep=coming=calm=null;$('floor').hidden=true;timers.length=0;
     for(const i of [inHand,rolling])if(i>=0&&!rack.includes(i))rack.unshift(i);
     BALLS.forEach((_,i)=>{if(!rack.includes(i))rack.unshift(i);balls[i].g.visible=true});
     inHand=rolling=-1;locked=held=false;hint='';turn=0;players=[];stand();bar.position.set(0,1.2,-17.85);
     $('pop').classList.remove('go');$('pop').textContent='';$('end').hidden=$('board').hidden=$('lost').hidden=true;$('lobby').hidden=false;setPhase('lobby');
   }
+  $('quit').onclick=()=>{if(phase!=='lobby')goHome()};
   $('menu').onclick=()=>{if(phase==='end')goHome()};
 
   function tickSweep(dt){
@@ -526,7 +557,7 @@ async function pc(){
   }
   const ease=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
   const SPEED=+params.get('vitesse')||1;                                            // accéléré pour les essais automatiques
-  let prev=now(),slow=.016,uiAt=0,arm=0,rollT=0;
+  let prev=now(),slow=.016,uiAt=0,arm=0,rollT=0,gy=0,gs=0;
   gl.setAnimationLoop(()=>{
     const t=now(),dt=Math.min(.1,(t-prev)/1000)*SPEED;prev=t;clock+=dt;
     // Si l'ordi peine, on baisse la définition plutôt que la fluidité
@@ -552,15 +583,17 @@ async function pc(){
     // Joueurs : le lanceur, bras animé par le téléphone ; l'autre attend
     if(phase==='place'&&A&&!locked&&!held)px=ease(px,clamp(A.sx*.52,-.42,.42),16,dt);
     const aimT=phase==='place'&&held&&A?clamp(A.w,-1.5,2.2):phase==='place'?.55:phase==='roll'&&clock-rollT<.9?2.1:0;arm=ease(arm,aimT,held?40:10,dt);
-    const front=phase==='lobby'||phase==='end';folks.forEach((m,i)=>{const show=i<players.length&&phase!=='lobby'||phase==='lobby'&&alive(slots[i]);m.g.visible=m.sh.visible=show;if(!show)return;
+    const front=phase==='lobby'||phase==='end'||phase==='floor';folks.forEach((m,i)=>{const show=i<players.length&&phase!=='lobby'||phase==='lobby'&&alive(slots[i]);m.g.visible=m.sh.visible=show;if(!show)return;
       const act=i===turn&&(phase==='place'||phase==='roll'||phase==='result'),tx=front?-.25+i*.75:act?px-.25:-1.5-i*.1,tz=front?.9:act?.75:1.3;
       m.x=ease(m.x,tx,6,dt);m.z=ease(m.z,tz,6,dt);m.g.position.set(m.x,act?0:Math.abs(Math.sin(clock*2.4+i))*.012,m.z);m.sh.position.set(m.x,.005,m.z);
       m.g.rotation.y=ease(m.g.rotation.y,front?Math.PI-.5:act?0:-.7,6,dt);m.R.rotation.x=act?arm:0;m.R.rotation.z=act?0:.16;m.L.rotation.z=act?-.16-.5*clamp(arm,0,1):-.16});
     const o=balls[inHand>=0?inHand:rolling>=0?rolling:0].g;let shade=false;
-    if(inHand>=0){const m=folks[turn];o.position.set(m.g.position.x+.25,1.2-Math.cos(arm)*.62,m.z-Math.sin(arm)*.62);o.rotation.set(arm,0,0);shade=true}
+    if(inHand>=0){const m=folks[turn];o.position.set(m.g.position.x+.25,1.2-Math.cos(arm)*.62,m.z-Math.sin(arm)*.62);o.rotation.set(arm,0,held&&A?-gs*.9:0);shade=true}
     else if(rolling>=0){o.position.copy(phys.ball.translation());o.quaternion.copy(phys.ball.rotation());shade=o.position.y>.05&&o.position.z>LANE.end}
     mball.visible=sball.visible=shade;if(shade){mball.position.copy(o.position);mball.material.color.set(balls[inHand>=0?inHand:rolling].c);sball.position.set(o.position.x,.005,o.position.z);sball.scale.setScalar(.34/(1+o.position.y))}
-    guide.visible=phase==='place'&&!held;guide.position.x=px;
+    guide.visible=phase==='place';
+    if(guide.visible&&A){const go=held||locked;gy=ease(gy,go?clamp(A.a||0,-.06,.06):0,12,dt);gs=ease(gs,go?clamp(A.r||0,-1,1):0,12,dt);
+      const hk=balls[inHand>=0?inHand:0].hook;guide.children.forEach(o=>{const z=-o.position.z,u=Math.max(0,z-5)/7.5;o.position.x=px+Math.tan(gy)*z+gs*hk*(u<.93?u**3/6:.134+.4325*(u-.93)+(u-.93)**2/2)*.75;o.visible=Math.abs(o.position.x)<LANE.half})}
     if(roll){const v=phase==='roll'&&shade?phys.ball.linvel():null;roll.gain.setTargetAtTime(v?Math.min(.8,Math.hypot(v.x,v.z)*.08):0,ac.currentTime,.06)}
     // Caméra
     if(phase==='choose'){camTo.set(-.35,1.32,2.02);lookTo.set(RX,.72,2.02)}
@@ -571,7 +604,13 @@ async function pc(){
     const k=phase==='roll'?7:3.6;cam.position.set(ease(cam.position.x,camTo.x,k,dt),ease(cam.position.y,camTo.y,k,dt),ease(cam.position.z,camTo.z,k,dt));look.set(ease(look.x,lookTo.x,k,dt),ease(look.y,lookTo.y,k,dt),ease(look.z,lookTo.z,k,dt));cam.lookAt(look);
     gl.render(scene,cam);
     if(t-uiAt<100)return;uiAt=t;
-    const b=hover>=0&&balls[hover];
+    const b=hover>=0&&balls[hover];$('quit').hidden=phase==='lobby'||phase==='end';
+    if(phase==='floor'){
+      const ok=players.map((_,i)=>alive(slots[i])&&!!slots[i].flat),miss=ok.indexOf(false),n=ok.length;
+      ok.forEach((v,i)=>{say('f'+i,v?'Prêt':'Pas encore posé');$('f'+i).parentNode.classList.toggle('ok',v)});
+      say('floort',miss<0?'C’est parti !':n>1&&ok.includes(true)?`Joueur ${2-miss} prêt, en attente du joueur ${miss+1}`:n>1?'Posez vos téléphones par terre':'Pose ton téléphone par terre');
+      if(miss>=0)calmAt=clock;else if(clock-calmAt>.7)calm?.();
+    }
     say('say',phase==='lobby'?(online?'':'Connexion au relais…'):phase==='choose'?(b?`${b.name} · ${b.kg.toLocaleString('fr')} kg · ${b.d}`:'Pointe une balle et appuie pour la prendre'):phase==='place'?(hint||(held?'Balance le bras, puis lâche l’appui':locked?'Place choisie. Reste appuyé et balance le bras':'Pointe pour te placer, puis reste appuyé et balance le bras')):'');
     const rd=slots.map(p=>alive(p)&&p.ready);slots.forEach((p,i)=>say('s'+i,!alive(p)?'Libre':p.ready?'Prêt':'Appuie sur le téléphone'));
     $('play').disabled=!rd[0]&&!rd[1];say('play',rd[0]&&rd[1]?'Jouer à 2':rd[0]||rd[1]?'Jouer seul':'Jouer');
