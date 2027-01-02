@@ -44,6 +44,7 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
 #tel{position:fixed;inset:0;background:var(--c,#14302f);color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
 #tap{position:absolute;inset:0;width:100%;border-radius:0;background:none;transform:none!important;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:30px;font-size:30px;line-height:1.15;-webkit-user-select:none;user-select:none;outline:0}
 #tap span{pointer-events:none}#orb{width:min(58vw,240px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff9,#fff0 42%),var(--ball,#ffffff38);box-shadow:inset 0 -18px 40px #0004,0 14px 30px #0003;transition:transform .12s}
+#home{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;min-height:52px;padding:10px 22px;font-size:19px;background:#fff;color:var(--ink);border-radius:999px;transform:none!important}#home.sure{background:#ffcf33}
 .down #orb{transform:scale(1.16)}#small{font-size:16px;font-weight:700;opacity:.85;max-width:20em}
 </style>
 </head>
@@ -62,7 +63,7 @@ button:focus-visible{outline:4px solid #ffcf33;outline-offset:3px}
   <section id="end" class="panel" hidden><button id="again">Rejouer</button><button id="menu" class="alt">Retour au menu</button></section>
   <div id="say" role="status"></div><div id="net"></div>
 </main>
-<main id="tel" hidden><button id="tap"><span id="orb"></span><span id="big">Appuie pour commencer</span><span id="small">Tiens bien ton téléphone à chaque lancer : tu lâches l'appui, jamais l'iPhone. Garde de la place autour de toi.</span></button></main>
+<main id="tel" hidden><button id="tap"><span id="orb"></span><span id="big">Appuie pour commencer</span><span id="small">Tiens bien ton téléphone à chaque lancer : tu lâches l'appui, jamais l'iPhone. Garde de la place autour de toi.</span></button><button id="home" hidden>Accueil</button></main>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
@@ -264,8 +265,12 @@ function phone(){
   });
   const release=e=>{if(!down)return;down=false;tap.classList.remove('down');event('up',st.mode==='place'?measure(e.timeStamp):null);draw()};
   tap.addEventListener('pointerup',release);tap.addEventListener('pointercancel',release);
+  // Deux appuis pour quitter, pour ne pas perdre une partie par accident
+  let sureAt=-1e9;
+  $('home').onclick=()=>{if(down)return;if(performance.now()-sureAt<3000){sureAt=-1e9;event('home')}else sureAt=performance.now();draw()};
   function draw(){
-    if(!started)return;const now=performance.now();let a,b='';
+    if(!started)return;$('home').hidden=!ready||!st.home||down;const sure=performance.now()-sureAt<3000;$('home').classList.toggle('sure',sure);say('home',sure?'Appuie encore pour quitter la partie':'Accueil');
+    const now=performance.now();let a,b='';
     if(now-seen>1500)a='Aucune donnée des capteurs.';
     else if(!ready){a='Pointe le milieu de l’écran et appuie';b='Tiens l’iPhone comme une télécommande.'}
     else if(now-lastPc>3500)a='Je cherche l’ordi…';
@@ -310,7 +315,7 @@ async function pc(){
   // Ce que chaque téléphone affiche et a le droit de faire
   const view=p=>{
     if(p.slot<0)return{slot:-1,mode:'wait',text:'Il y a déjà 2 joueurs.'};
-    const me=p.slot,b={slot:me,mode:'wait',text:''};
+    const me=p.slot,b={slot:me,mode:'wait',text:'',home:phase!=='lobby'};
     if(phase==='lobby')return{...b,mode:'point',text:'Tu es le joueur '+(me+1),sub:'Pointe « Jouer » et appuie.'};
     if(phase==='end')return{...b,mode:'point',text:'Partie finie !',sub:'Pointe un bouton et appuie.'};
     if(me>=players.length)return{...b,text:'Partie en cours',sub:'Tu joueras à la prochaine.'};
@@ -435,15 +440,19 @@ async function pc(){
   const resize=()=>{const w=innerWidth,h=innerHeight;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?62:42;cam.updateProjectionMatrix()};addEventListener('resize',resize);resize();
   const curs=COL.map(c=>{const d=document.createElement('div');d.className='cur';d.style.setProperty('--c',c);d.hidden=true;$('pc').append(d);return d});
   const button=p=>document.elementsFromPoint((p.sx+1)/2*innerWidth,(1-p.sy)/2*innerHeight).find(e=>e.tagName==='BUTTON'&&!e.disabled);
-  function ballAt(p){                                                                  // balle la plus proche du curseur à l'écran
-    let best=-1,bd=.13;const v=new THREE.Vector3();
-    for(const i of rack){if(i===coming)continue;v.copy(balls[i].g.position).project(cam);const d=Math.hypot((v.x-p.sx)*cam.aspect,v.y-p.sy);if(d<bd){bd=d;best=i}}
+  // Balle visée : on mesure depuis sa place sur les rails, jamais depuis la balle soulevée.
+  // La zone est large, et la balle déjà choisie garde l'avantage pour éviter les va-et-vient.
+  function ballAt(p){
+    let best=-1,bd=.34;const v=new THREE.Vector3();
+    rack.forEach((i,k)=>{if(i===coming)return;v.set(RX,RY+.06,slotZ(k)).project(cam);
+      const d=Math.hypot((v.x-p.sx)*cam.aspect,(v.y-p.sy)*.6)*(i===hover?.65:1);if(d<bd){bd=d;best=i}});
     return best;
   }
 
   /* ---------- Déroulement ---------- */
   let clock=0;const timers=[],wait=s=>new Promise(r=>timers.push([clock+s,r]));
   function onEvent(p,e,th){
+    if(e==='home'){if(phase!=='lobby'){click();goHome()}return}
     if(phase==='lobby'||phase==='end'){if(e==='down'){p.sx=p.x;p.sy=p.y;const b=button(p);if(b){click();b.click()}}return}
     if(p.slot!==turn)return;
     if(phase==='choose'&&e==='down'&&pick){p.sx=p.x;p.sy=p.y;const i=ballAt(p);if(i>=0){click();pick(i)}}
@@ -498,7 +507,15 @@ async function pc(){
   let inHand=-1,rolling=-1,sweep=null,onStep=null,acc=0;const pinV=new Array(10).fill(0);
   $('play').onclick=()=>{if(phase!=='lobby')return;const r=slots.map(p=>alive(p)&&p.ready);if(!r[0]&&r[1]){const p=slots[1];slots[1]=slots[0];slots[0]=p;p.slot=0;if(slots[1])slots[1].slot=1}if(r[0]||r[1])game(r[0]&&r[1]?2:1)};
   $('again').onclick=()=>{if(phase==='end')game(players.length)};
-  $('menu').onclick=()=>{if(phase!=='end')return;$('end').hidden=$('board').hidden=true;$('lobby').hidden=false;setPhase('lobby')};
+  // Abandonne la partie où qu'elle en soit : plus rien ne relance la suite du tour en attente
+  function goHome(){
+    pick=thrown=onStep=sweep=coming=null;timers.length=0;
+    for(const i of [inHand,rolling])if(i>=0&&!rack.includes(i))rack.unshift(i);
+    BALLS.forEach((_,i)=>{if(!rack.includes(i))rack.unshift(i);balls[i].g.visible=true});
+    inHand=rolling=-1;locked=held=false;hint='';turn=0;players=[];stand();bar.position.set(0,1.2,-17.85);
+    $('pop').classList.remove('go');$('pop').textContent='';$('end').hidden=$('board').hidden=$('lost').hidden=true;$('lobby').hidden=false;setPhase('lobby');
+  }
+  $('menu').onclick=()=>{if(phase==='end')goHome()};
 
   function tickSweep(dt){
     const s=sweep;s.t+=dt;const t=s.t,e=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
